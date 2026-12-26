@@ -145,13 +145,13 @@ fun RankingsScreen(
                         Text(
                             "Mi estación (para distancias)",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF94A3B8)
+                            color = Color(0xFFCBD5E1)
                         )
                         Text(
                             String.format(Locale.US, "%.4f, %.4f", state.stationLat, state.stationLon),
                             style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF38BDF8)
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF7DD3FC)
                         )
                     }
                     OutlinedButton(onClick = { showStationDialog = true }) {
@@ -794,7 +794,7 @@ private fun SpotterBadgeCard(badge: SpotterBadge, modifier: Modifier = Modifier)
             Text(
                 text = badge.description,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFCBD5E1),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
