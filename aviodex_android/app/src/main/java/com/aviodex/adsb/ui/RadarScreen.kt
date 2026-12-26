@@ -110,7 +110,7 @@ fun RadarScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF07111F))
+            .background(Color(0xFF000000))
             .padding(8.dp)
     ) {
         if (emergencyAircraft != null) {
@@ -225,7 +225,7 @@ fun RadarScreen(
                     .fillMaxWidth()
                     .padding(top = 6.dp)
                     .clickable { onOpenAircraft(selected) },
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A))
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
@@ -248,12 +248,12 @@ fun RadarScreen(
                         ) {
                             Text(
                                 text = "${selected.callsign.ifEmpty { selected.icao }} (${selected.country})",
-                                color = Color(0xFFFBBF24),
+                                color = Color(0xFFFDE047),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = selected.registration.ifEmpty { "ICAO ${selected.icao}" },
-                                color = Color(0xFFCBD5E1),
+                                color = Color(0xFFE2E8F0),
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -261,9 +261,9 @@ fun RadarScreen(
                         if (modelText.isNotEmpty()) {
                             Text(
                                 text = modelText,
-                                color = Color(0xFF38BDF8),
+                                color = Color(0xFF7DD3FC),
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                         val altStr = selected.lastAltFt?.let { "${it} ft" } ?: "Alt —"
@@ -289,7 +289,7 @@ fun RadarScreen(
         } else if (unpositionedCount > 0) {
             Text(
                 text = "$unpositionedCount avión(es) en vivo sin coordenadas CPR aún",
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFE2E8F0),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(4.dp)
             )
@@ -338,16 +338,19 @@ private fun OfflineMapView(
 
     val planeLabelPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#E2E8F0")
-            textSize = 27f
+            color = android.graphics.Color.WHITE
+            textSize = 28f
             isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
         }
     }
     val airportPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#64748B")
-            textSize = 22f
+            color = android.graphics.Color.parseColor("#CBD5E1")
+            textSize = 23f
             isAntiAlias = true
+            isFakeBoldText = true
         }
     }
 
@@ -417,7 +420,7 @@ private fun OfflineMapView(
             while (gLon <= viewMaxLon + gridStep) {
                 val gx = cx + (mercX(gLon.toDouble()) * scale - cMx).toFloat()
                 if (gx in -10f..(w + 10f)) {
-                    drawLine(Color(0xFF0E1D33), Offset(gx, 0f), Offset(gx, h), strokeWidth = 1.2f)
+                    drawLine(Color(0xFF1E293B), Offset(gx, 0f), Offset(gx, h), strokeWidth = 1.4f)
                 }
                 gLon += gridStep
             }
@@ -426,7 +429,7 @@ private fun OfflineMapView(
             while (gLat <= viewMaxLat + gridStep) {
                 val gy = cy + (mercY(gLat.toDouble()) * scale - cMy).toFloat()
                 if (gy in -10f..(h + 10f)) {
-                    drawLine(Color(0xFF0E1D33), Offset(0f, gy), Offset(w, gy), strokeWidth = 1.2f)
+                    drawLine(Color(0xFF1E293B), Offset(0f, gy), Offset(w, gy), strokeWidth = 1.4f)
                 }
                 gLat += gridStep
             }
@@ -448,8 +451,8 @@ private fun OfflineMapView(
                     if (i == 0) landPath.moveTo(px, py) else landPath.lineTo(px, py)
                 }
                 landPath.close()
-                drawPath(landPath, color = Color(0xFF132238))
-                drawPath(landPath, color = Color(0xFF334E6E), style = Stroke(width = 1.8f))
+                drawPath(landPath, color = Color(0xFF0D1B2E))
+                drawPath(landPath, color = Color(0xFF60A5FA), style = Stroke(width = 2.2f))
             }
 
             // Airports when zoomed in enough
@@ -460,7 +463,7 @@ private fun OfflineMapView(
                     ) continue
                     val ax = cx + (mercX(ap.lon) * scale - cMx).toFloat()
                     val ay = cy + (mercY(ap.lat) * scale - cMy).toFloat()
-                    drawCircle(color = Color(0xFF475569), radius = 4f, center = Offset(ax, ay))
+                    drawCircle(color = Color(0xFF94A3B8), radius = 4.5f, center = Offset(ax, ay))
                     drawContext.canvas.nativeCanvas.drawText(ap.code, ax + 7f, ay + 6f, airportPaint)
                 }
             }
@@ -483,8 +486,8 @@ private fun OfflineMapView(
                 }
                 if (started) {
                     rosePath.close()
-                    drawPath(rosePath, color = Color(0x2222D3EE))
-                    drawPath(rosePath, color = Color(0x9922D3EE), style = Stroke(width = 2.2f))
+                    drawPath(rosePath, color = Color(0x2B22D3EE))
+                    drawPath(rosePath, color = Color(0xEE22D3EE), style = Stroke(width = 2.6f))
                 }
             }
 
@@ -527,10 +530,10 @@ private fun OfflineMapView(
 
                 val heading = (ac.trackDeg ?: 0).toFloat()
                 val planeColor = when {
-                    ac.isEmergency -> Color(0xFFEF4444)
-                    isSel -> Color(0xFFFBBF24)
-                    isWatch -> Color(0xFFFDE047)
-                    else -> Color(0xFF34D399)
+                    ac.isEmergency -> Color(0xFFFF3B30)
+                    isSel -> Color(0xFFFDE047)
+                    isWatch -> Color(0xFFFACC15)
+                    else -> Color(0xFF00E676)
                 }
 
                 if (ac.isEmergency) {
@@ -573,7 +576,7 @@ private fun OfflineMapView(
                 } else {
                     "Recibiendo ${liveFeed.size} avión(es); esperando posición CPR..."
                 },
-                color = Color(0xFF94A3B8),
+                color = Color(0xFFE2E8F0),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -646,16 +649,19 @@ private fun PolarRadarView(
 
     val labelPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#CBD5E1")
+            color = android.graphics.Color.WHITE
             textSize = 28f
             isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
         }
     }
     val ringPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#475569")
-            textSize = 24f
+            color = android.graphics.Color.parseColor("#94A3B8")
+            textSize = 25f
             isAntiAlias = true
+            isFakeBoldText = true
         }
     }
 
@@ -712,10 +718,10 @@ private fun PolarRadarView(
                 for (i in 1..4) {
                     val r = maxR * i / 4f
                     drawCircle(
-                        color = Color(0xFF1E293B),
+                        color = Color(0xFF334155),
                         radius = r,
                         center = Offset(cx, cy),
-                        style = Stroke(width = 2f)
+                        style = Stroke(width = 2.4f)
                     )
                     drawContext.canvas.nativeCanvas.drawText(
                         "${rangeKm * i / 4}k",
@@ -725,8 +731,8 @@ private fun PolarRadarView(
                     )
                 }
 
-                drawLine(Color(0xFF1E293B), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2f)
-                drawLine(Color(0xFF1E293B), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2f)
+                drawLine(Color(0xFF334155), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.4f)
+                drawLine(Color(0xFF334155), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.4f)
                 drawContext.canvas.nativeCanvas.drawText("N", cx - 8f, cy - maxR - 10f, ringPaint)
                 drawContext.canvas.nativeCanvas.drawText("S", cx - 8f, cy + maxR + 24f, ringPaint)
                 drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 8f, ringPaint)
@@ -744,8 +750,8 @@ private fun PolarRadarView(
                         if (i == 0) rosePath.moveTo(rx, ry) else rosePath.lineTo(rx, ry)
                     }
                     rosePath.close()
-                    drawPath(rosePath, color = Color(0x2222D3EE))
-                    drawPath(rosePath, color = Color(0x9922D3EE), style = Stroke(width = 2.2f))
+                    drawPath(rosePath, color = Color(0x2B22D3EE))
+                    drawPath(rosePath, color = Color(0xEE22D3EE), style = Stroke(width = 2.6f))
                 }
 
                 val cosLat = cos(Math.toRadians(centerLat)).coerceAtLeast(0.1)
@@ -826,7 +832,7 @@ private fun PolarRadarView(
                     } else {
                         "Recibiendo ${liveFeed.size} avión(es); esperando trama de posición CPR..."
                     },
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFE2E8F0),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .align(Alignment.Center)
