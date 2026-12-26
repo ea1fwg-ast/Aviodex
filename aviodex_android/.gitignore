@@ -1,0 +1,9 @@
+keystore/
+keystore.properties
+local.properties
+app/src/debug/res/raw/debug_proxy_ca.cer
+app/src/debug/res/xml/network_security_config.xml
+*.apk
+.gradle/
+build/
+app/build/
