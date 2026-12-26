@@ -285,12 +285,12 @@ private fun ModelGridCard(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isCaught) Color.White else Color(0xFF64748B)
+                    color = if (isCaught) Color.White else Color(0xFFCBD5E1)
                 )
                 Text(
                     text = "${spec.manufacturer} · ${spec.typeCode}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFE2E8F0),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
