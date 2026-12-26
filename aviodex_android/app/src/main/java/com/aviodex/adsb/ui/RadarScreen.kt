@@ -1,0 +1,910 @@
+package com.aviodex.adsb.ui
+
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.aviodex.adsb.model.AircraftModelCatalog
+import com.aviodex.adsb.model.AircraftRecord
+import com.aviodex.adsb.model.Rarity
+import com.aviodex.adsb.model.SilhouetteType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sinh
+import kotlin.math.tan
+
+private enum class RadarLabelMode(val label: String) {
+    STD("Etq: Std"),
+    FULL("Etq: Full"),
+    MIN("Etq: Min");
+
+    fun next(): RadarLabelMode = when (this) {
+        STD -> FULL
+        FULL -> MIN
+        MIN -> STD
+    }
+}
+
+@Composable
+fun RadarScreen(
+    liveFeed: List<AircraftRecord>,
+    stationLat: Double = 40.4168,
+    stationLon: Double = -3.7038,
+    coverageSectorsKm: List<Double> = List(36) { 0.0 },
+    watchlistModels: Set<String> = emptySet(),
+    onOpenAircraft: (AircraftRecord) -> Unit = {}
+) {
+    var mapMode by remember { mutableStateOf(true) }
+    var showTrails by remember { mutableStateOf(true) }
+    var showCoverage by remember { mutableStateOf(true) }
+    var labelMode by remember { mutableStateOf(RadarLabelMode.STD) }
+    var selectedIcao by remember { mutableStateOf<String?>(null) }
+
+    val positioned = remember(liveFeed) {
+        liveFeed.filter { it.lat != null && it.lon != null }
+    }
+    val emergencyAircraft = remember(liveFeed) { liveFeed.firstOrNull { it.isEmergency } }
+    val unpositionedCount = liveFeed.size - positioned.size
+    val selected = positioned.find { it.icao == selectedIcao } ?: positioned.firstOrNull()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF07111F))
+            .padding(8.dp)
+    ) {
+        if (emergencyAircraft != null) {
+            Surface(
+                color = Color(0xFFB91C1C),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clickable {
+                        selectedIcao = emergencyAircraft.icao
+                        onOpenAircraft(emergencyAircraft)
+                    }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val emgTitle = emergencyAircraft.callsign.ifEmpty { emergencyAircraft.icao }
+                    val altStr = emergencyAircraft.lastAltFt?.let { " · $it ft" } ?: ""
+                    Text(
+                        text = "EMERGENCIA ${emergencyAircraft.emergencyCode} · $emgTitle$altStr",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = mapMode,
+                onClick = { mapMode = true },
+                label = { Text("Mapa") }
+            )
+            FilterChip(
+                selected = !mapMode,
+                onClick = { mapMode = false },
+                label = { Text("Polar") }
+            )
+            FilterChip(
+                selected = showTrails,
+                onClick = { showTrails = !showTrails },
+                label = { Text("Estelas") }
+            )
+            FilterChip(
+                selected = showCoverage,
+                onClick = { showCoverage = !showCoverage },
+                label = { Text("Cobertura") }
+            )
+            FilterChip(
+                selected = labelMode != RadarLabelMode.MIN,
+                onClick = { labelMode = labelMode.next() },
+                label = { Text(labelMode.label) }
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clipToBounds()
+        ) {
+            if (mapMode) {
+                OfflineMapView(
+                    liveFeed = liveFeed,
+                    positioned = positioned,
+                    selected = selected,
+                    stationLat = stationLat,
+                    stationLon = stationLon,
+                    coverageSectorsKm = coverageSectorsKm,
+                    watchlistModels = watchlistModels,
+                    showTrails = showTrails,
+                    showCoverage = showCoverage,
+                    labelMode = labelMode,
+                    onSelectIcao = { selectedIcao = it }
+                )
+            } else {
+                PolarRadarView(
+                    liveFeed = liveFeed,
+                    positioned = positioned,
+                    selected = selected,
+                    stationLat = stationLat,
+                    stationLon = stationLon,
+                    coverageSectorsKm = coverageSectorsKm,
+                    watchlistModels = watchlistModels,
+                    showTrails = showTrails,
+                    showCoverage = showCoverage,
+                    labelMode = labelMode,
+                    onSelectIcao = { selectedIcao = it }
+                )
+            }
+        }
+
+        if (selected != null) {
+            val sLat = selected.lat ?: 40.4168
+            val sLon = selected.lon ?: -3.7038
+            val spec = AircraftModelCatalog.lookup(selected.typeCode)
+            val rarity = spec?.rarity ?: Rarity.COMMON
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clickable { onOpenAircraft(selected) },
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AircraftPhotoOrSilhouette(
+                        photoPath = selected.photoPath,
+                        silhouette = spec?.silhouette ?: SilhouetteType.NARROWBODY,
+                        accentColor = Color(rarity.colorHex),
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${selected.callsign.ifEmpty { selected.icao }} (${selected.country})",
+                                color = Color(0xFFFBBF24),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = selected.registration.ifEmpty { "ICAO ${selected.icao}" },
+                                color = Color(0xFFCBD5E1),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        val modelText = spec?.name ?: selected.modelName.ifEmpty { selected.typeCode }
+                        if (modelText.isNotEmpty()) {
+                            Text(
+                                text = modelText,
+                                color = Color(0xFF38BDF8),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        val altStr = selected.lastAltFt?.let { "${it} ft" } ?: "Alt —"
+                        val gsStr = selected.groundSpeedKt?.let { "${it} kt" } ?: "GS —"
+                        val trkStr = selected.trackDeg?.let { "${it}°" } ?: "Rumbo —"
+                        val vrStr = selected.verticalRateFpm?.let { vr ->
+                            when {
+                                vr >= 200 -> " · ▲+${vr}"
+                                vr <= -200 -> " · ▼${vr}"
+                                else -> ""
+                            }
+                        } ?: ""
+                        val watchTag = if (selected.typeCode in watchlistModels) "★ " else ""
+                        val emgTag = if (selected.isEmergency) "🚨${selected.emergencyCode} · " else ""
+                        Text(
+                            text = "$emgTag$watchTag$altStr · $gsStr · $trkStr$vrStr",
+                            color = if (selected.isEmergency) Color(0xFFFCA5A5) else Color.White,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        } else if (unpositionedCount > 0) {
+            Text(
+                text = "$unpositionedCount avión(es) en vivo sin coordenadas CPR aún",
+                color = Color(0xFF94A3B8),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapView(
+    liveFeed: List<AircraftRecord>,
+    positioned: List<AircraftRecord>,
+    selected: AircraftRecord?,
+    stationLat: Double,
+    stationLon: Double,
+    coverageSectorsKm: List<Double>,
+    watchlistModels: Set<String>,
+    showTrails: Boolean,
+    showCoverage: Boolean,
+    labelMode: RadarLabelMode,
+    onSelectIcao: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var polygons by remember { mutableStateOf<List<MapPolygon>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        polygons = withContext(Dispatchers.IO) { OfflineMapLoader.load(context) }
+    }
+
+    var centerLat by remember { mutableDoubleStateOf(40.4168) }
+    var centerLon by remember { mutableDoubleStateOf(-3.7038) }
+    var zoom by remember { mutableFloatStateOf(5.6f) }
+    var autoCenteredOnce by remember { mutableStateOf(false) }
+
+    LaunchedEffect(positioned.size) {
+        if (!autoCenteredOnce && positioned.isNotEmpty()) {
+            centerLat = positioned.mapNotNull { it.lat }.average()
+            centerLon = positioned.mapNotNull { it.lon }.average()
+            zoom = 7.2f
+            autoCenteredOnce = true
+        }
+    }
+
+    val planeLabelPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#E2E8F0")
+            textSize = 27f
+            isAntiAlias = true
+        }
+    }
+    val airportPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#64748B")
+            textSize = 22f
+            isAntiAlias = true
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, gestureZoom, _ ->
+                        val newZoom = (zoom + ln(gestureZoom.toDouble()).toFloat() / ln(2.0).toFloat())
+                            .coerceIn(2.0f, 11.5f)
+                        val scale = 256.0 * 2.0.pow(newZoom.toDouble())
+                        val curX = mercX(centerLon) * scale - pan.x
+                        val curY = mercY(centerLat) * scale - pan.y
+                        centerLon = invMercX(curX / scale).coerceIn(-179.9, 179.9)
+                        centerLat = invMercY(curY / scale).coerceIn(-82.0, 82.0)
+                        zoom = newZoom
+                    }
+                }
+                .pointerInput(positioned, centerLat, centerLon, zoom) {
+                    detectTapGestures { tap ->
+                        val scale = 256.0 * 2.0.pow(zoom.toDouble())
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val cMx = mercX(centerLon) * scale
+                        val cMy = mercY(centerLat) * scale
+                        var bestIcao: String? = null
+                        var bestDist = 76f
+                        for (ac in positioned) {
+                            val lat = ac.lat ?: continue
+                            val lon = ac.lon ?: continue
+                            val px = cx + (mercX(lon) * scale - cMx).toFloat()
+                            val py = cy + (mercY(lat) * scale - cMy).toFloat()
+                            val d = hypot(tap.x - px, tap.y - py)
+                            if (d < bestDist) {
+                                bestDist = d
+                                bestIcao = ac.icao
+                            }
+                        }
+                        if (bestIcao != null) onSelectIcao(bestIcao)
+                    }
+                }
+        ) {
+            clipRect {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val scale = 256.0 * 2.0.pow(zoom.toDouble())
+            val cMx = mercX(centerLon) * scale
+            val cMy = mercY(centerLat) * scale
+
+            val viewMinLon = invMercX((cMx - cx - 20) / scale)
+            val viewMaxLon = invMercX((cMx + cx + 20) / scale)
+            val viewMaxLat = invMercY((cMy - cy - 20) / scale)
+            val viewMinLat = invMercY((cMy + cy + 20) / scale)
+
+            // Lat/Lon grid lines
+            val gridStep = when {
+                zoom >= 7.5f -> 1
+                zoom >= 5.0f -> 5
+                else -> 15
+            }
+            val startLon = (viewMinLon.toInt() / gridStep) * gridStep
+            var gLon = startLon
+            while (gLon <= viewMaxLon + gridStep) {
+                val gx = cx + (mercX(gLon.toDouble()) * scale - cMx).toFloat()
+                if (gx in -10f..(w + 10f)) {
+                    drawLine(Color(0xFF0E1D33), Offset(gx, 0f), Offset(gx, h), strokeWidth = 1.2f)
+                }
+                gLon += gridStep
+            }
+            val startLat = (viewMinLat.toInt() / gridStep) * gridStep
+            var gLat = startLat
+            while (gLat <= viewMaxLat + gridStep) {
+                val gy = cy + (mercY(gLat.toDouble()) * scale - cMy).toFloat()
+                if (gy in -10f..(h + 10f)) {
+                    drawLine(Color(0xFF0E1D33), Offset(0f, gy), Offset(w, gy), strokeWidth = 1.2f)
+                }
+                gLat += gridStep
+            }
+
+            // Land polygons & coastlines (bbox-culled)
+            val landPath = Path()
+            for (poly in polygons) {
+                if (poly.maxLat < viewMinLat || poly.minLat > viewMaxLat ||
+                    poly.maxLon < viewMinLon || poly.minLon > viewMaxLon
+                ) {
+                    continue
+                }
+                val count = poly.lats.size
+                if (count < 3) continue
+                landPath.reset()
+                for (i in 0 until count) {
+                    val px = cx + (mercX(poly.lons[i].toDouble()) * scale - cMx).toFloat()
+                    val py = cy + (mercY(poly.lats[i].toDouble()) * scale - cMy).toFloat()
+                    if (i == 0) landPath.moveTo(px, py) else landPath.lineTo(px, py)
+                }
+                landPath.close()
+                drawPath(landPath, color = Color(0xFF132238))
+                drawPath(landPath, color = Color(0xFF334E6E), style = Stroke(width = 1.8f))
+            }
+
+            // Airports when zoomed in enough
+            if (zoom >= 4.5f) {
+                for (ap in OfflineMapLoader.airports) {
+                    if (ap.lat < viewMinLat || ap.lat > viewMaxLat ||
+                        ap.lon < viewMinLon || ap.lon > viewMaxLon
+                    ) continue
+                    val ax = cx + (mercX(ap.lon) * scale - cMx).toFloat()
+                    val ay = cy + (mercY(ap.lat) * scale - cMy).toFloat()
+                    drawCircle(color = Color(0xFF475569), radius = 4f, center = Offset(ax, ay))
+                    drawContext.canvas.nativeCanvas.drawText(ap.code, ax + 7f, ay + 6f, airportPaint)
+                }
+            }
+
+            // 360° Antenna Coverage Rose + Station pin
+            if (showCoverage && coverageSectorsKm.any { it > 0.0 }) {
+                val rosePath = Path()
+                var started = false
+                for (i in 0 until 36) {
+                    val rKm = coverageSectorsKm.getOrElse(i) { 0.0 }.coerceAtLeast(1.0)
+                    val (dLat, dLon) = destLatLon(stationLat, stationLon, i * 10.0 + 5.0, rKm)
+                    val rx = cx + (mercX(dLon) * scale - cMx).toFloat()
+                    val ry = cy + (mercY(dLat) * scale - cMy).toFloat()
+                    if (!started) {
+                        rosePath.moveTo(rx, ry)
+                        started = true
+                    } else {
+                        rosePath.lineTo(rx, ry)
+                    }
+                }
+                if (started) {
+                    rosePath.close()
+                    drawPath(rosePath, color = Color(0x2222D3EE))
+                    drawPath(rosePath, color = Color(0x9922D3EE), style = Stroke(width = 2.2f))
+                }
+            }
+
+            val stX = cx + (mercX(stationLon) * scale - cMx).toFloat()
+            val stY = cy + (mercY(stationLat) * scale - cMy).toFloat()
+            if (stX in -30f..(w + 30f) && stY in -30f..(h + 30f)) {
+                drawCircle(color = Color(0x4438BDF8), radius = 12f, center = Offset(stX, stY))
+                drawCircle(color = Color(0xFF38BDF8), radius = 5f, center = Offset(stX, stY))
+            }
+
+            // Live aircraft trails & icons
+            for (ac in positioned) {
+                val lat = ac.lat ?: continue
+                val lon = ac.lon ?: continue
+                val isSel = ac.icao == selected?.icao
+                val isWatch = ac.typeCode in watchlistModels
+
+                if (showTrails && ac.trail.size >= 2) {
+                    for (i in 1 until ac.trail.size) {
+                        val p0 = ac.trail[i - 1]
+                        val p1 = ac.trail[i]
+                        val x0 = cx + (mercX(p0.lon) * scale - cMx).toFloat()
+                        val y0 = cy + (mercY(p0.lat) * scale - cMy).toFloat()
+                        val x1 = cx + (mercX(p1.lon) * scale - cMx).toFloat()
+                        val y1 = cy + (mercY(p1.lat) * scale - cMy).toFloat()
+                        val segColor = if (ac.isEmergency) Color(0xCCEF4444)
+                        else altitudeTrailColor(p1.altFt ?: ac.lastAltFt)
+                        drawLine(
+                            color = segColor,
+                            start = Offset(x0, y0),
+                            end = Offset(x1, y1),
+                            strokeWidth = if (isSel) 4.5f else 3.2f
+                        )
+                    }
+                }
+
+                val px = cx + (mercX(lon) * scale - cMx).toFloat()
+                val py = cy + (mercY(lat) * scale - cMy).toFloat()
+                if (px !in -40f..(w + 40f) || py !in -40f..(h + 40f)) continue
+
+                val heading = (ac.trackDeg ?: 0).toFloat()
+                val planeColor = when {
+                    ac.isEmergency -> Color(0xFFEF4444)
+                    isSel -> Color(0xFFFBBF24)
+                    isWatch -> Color(0xFFFDE047)
+                    else -> Color(0xFF34D399)
+                }
+
+                if (ac.isEmergency) {
+                    drawCircle(
+                        color = Color(0x66EF4444),
+                        radius = 22f,
+                        center = Offset(px, py),
+                        style = Stroke(width = 3f)
+                    )
+                } else if (isWatch) {
+                    drawCircle(
+                        color = Color(0xAAFBBD23),
+                        radius = 19f,
+                        center = Offset(px, py),
+                        style = Stroke(width = 2.5f)
+                    )
+                }
+
+                rotate(degrees = heading, pivot = Offset(px, py)) {
+                    val arrow = Path().apply {
+                        moveTo(px, py - 16f)
+                        lineTo(px + 11f, py + 12f)
+                        lineTo(px, py + 6f)
+                        lineTo(px - 11f, py + 12f)
+                        close()
+                    }
+                    drawPath(arrow, color = planeColor)
+                }
+
+                val tag = formatRadarLabel(ac, isWatch, labelMode)
+                drawContext.canvas.nativeCanvas.drawText(tag, px + 14f, py + 6f, planeLabelPaint)
+            }
+            }
+        }
+
+        if (positioned.isEmpty()) {
+            Text(
+                text = if (liveFeed.isEmpty()) {
+                    "Mapa offline listo · Esperando tramas ADS-B..."
+                } else {
+                    "Recibiendo ${liveFeed.size} avión(es); esperando posición CPR..."
+                },
+                color = Color(0xFF94A3B8),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+            )
+        }
+
+        // Zoom & recenter controls
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilledTonalIconButton(
+                onClick = { zoom = (zoom + 0.8f).coerceAtMost(11.5f) },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Acercar")
+            }
+            FilledTonalIconButton(
+                onClick = { zoom = (zoom - 0.8f).coerceAtLeast(2.0f) },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Alejar")
+            }
+            FilledTonalIconButton(
+                onClick = {
+                    if (selected?.lat != null && selected.lon != null) {
+                        centerLat = selected.lat
+                        centerLon = selected.lon
+                        zoom = 7.5f
+                    } else if (positioned.isNotEmpty()) {
+                        centerLat = positioned.mapNotNull { it.lat }.average()
+                        centerLon = positioned.mapNotNull { it.lon }.average()
+                        zoom = 7.0f
+                    } else {
+                        centerLat = 40.4168
+                        centerLon = -3.7038
+                        zoom = 5.6f
+                    }
+                },
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.MyLocation, contentDescription = "Centrar")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PolarRadarView(
+    liveFeed: List<AircraftRecord>,
+    positioned: List<AircraftRecord>,
+    selected: AircraftRecord?,
+    stationLat: Double,
+    stationLon: Double,
+    coverageSectorsKm: List<Double>,
+    watchlistModels: Set<String>,
+    showTrails: Boolean,
+    showCoverage: Boolean,
+    labelMode: RadarLabelMode,
+    onSelectIcao: (String) -> Unit
+) {
+    val rangesKm = listOf(25, 50, 100, 200)
+    var rangeKm by remember { mutableIntStateOf(100) }
+
+    val centerLat = stationLat
+    val centerLon = stationLon
+
+    val labelPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#CBD5E1")
+            textSize = 28f
+            isAntiAlias = true
+        }
+    }
+    val ringPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#475569")
+            textSize = 24f
+            isAntiAlias = true
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+        ) {
+            rangesKm.forEach { r ->
+                FilterChip(
+                    selected = rangeKm == r,
+                    onClick = { rangeKm = r },
+                    label = { Text("${r} km") }
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clipToBounds()
+                .pointerInput(positioned, rangeKm, centerLat, centerLon) {
+                    detectTapGestures { tap ->
+                        val radiusPx = min(size.width, size.height) * 0.45f
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val cosLat = cos(Math.toRadians(centerLat)).coerceAtLeast(0.1)
+                        var bestIcao: String? = null
+                        var bestDist = 72f
+                        for (ac in positioned) {
+                            val lat = ac.lat ?: continue
+                            val lon = ac.lon ?: continue
+                            val dxKm = (lon - centerLon) * 111.32 * cosLat
+                            val dyKm = (lat - centerLat) * 110.57
+                            val px = cx + (dxKm / rangeKm).toFloat() * radiusPx
+                            val py = cy - (dyKm / rangeKm).toFloat() * radiusPx
+                            val d = hypot(tap.x - px, tap.y - py)
+                            if (d < bestDist) {
+                                bestDist = d
+                                bestIcao = ac.icao
+                            }
+                        }
+                        if (bestIcao != null) onSelectIcao(bestIcao)
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
+                clipRect {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxR = min(size.width, size.height) * 0.45f
+
+                for (i in 1..4) {
+                    val r = maxR * i / 4f
+                    drawCircle(
+                        color = Color(0xFF1E293B),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2f)
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "${rangeKm * i / 4}k",
+                        cx + 6f,
+                        cy - r + 22f,
+                        ringPaint
+                    )
+                }
+
+                drawLine(Color(0xFF1E293B), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2f)
+                drawLine(Color(0xFF1E293B), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2f)
+                drawContext.canvas.nativeCanvas.drawText("N", cx - 8f, cy - maxR - 10f, ringPaint)
+                drawContext.canvas.nativeCanvas.drawText("S", cx - 8f, cy + maxR + 24f, ringPaint)
+                drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 8f, ringPaint)
+                drawContext.canvas.nativeCanvas.drawText("W", cx - maxR - 26f, cy + 8f, ringPaint)
+                drawCircle(color = Color(0xFF38BDF8), radius = 5f, center = Offset(cx, cy))
+
+                if (showCoverage && coverageSectorsKm.any { it > 0.0 }) {
+                    val rosePath = Path()
+                    for (i in 0 until 36) {
+                        val rKm = coverageSectorsKm.getOrElse(i) { 0.0 }.coerceAtLeast(1.0)
+                        val brgRad = Math.toRadians(i * 10.0 + 5.0)
+                        val rPx = (rKm / rangeKm).toFloat() * maxR
+                        val rx = cx + (kotlin.math.sin(brgRad) * rPx).toFloat()
+                        val ry = cy - (cos(brgRad) * rPx).toFloat()
+                        if (i == 0) rosePath.moveTo(rx, ry) else rosePath.lineTo(rx, ry)
+                    }
+                    rosePath.close()
+                    drawPath(rosePath, color = Color(0x2222D3EE))
+                    drawPath(rosePath, color = Color(0x9922D3EE), style = Stroke(width = 2.2f))
+                }
+
+                val cosLat = cos(Math.toRadians(centerLat)).coerceAtLeast(0.1)
+                for (ac in positioned) {
+                    val lat = ac.lat ?: continue
+                    val lon = ac.lon ?: continue
+                    val isSel = ac.icao == selected?.icao
+                    val isWatch = ac.typeCode in watchlistModels
+
+                    if (showTrails && ac.trail.size >= 2) {
+                        for (i in 1 until ac.trail.size) {
+                            val p0 = ac.trail[i - 1]
+                            val p1 = ac.trail[i]
+                            val x0 = cx + ((p0.lon - centerLon) * 111.32 * cosLat / rangeKm).toFloat() * maxR
+                            val y0 = cy - ((p0.lat - centerLat) * 110.57 / rangeKm).toFloat() * maxR
+                            val x1 = cx + ((p1.lon - centerLon) * 111.32 * cosLat / rangeKm).toFloat() * maxR
+                            val y1 = cy - ((p1.lat - centerLat) * 110.57 / rangeKm).toFloat() * maxR
+                            val segColor = if (ac.isEmergency) Color(0xCCEF4444)
+                            else altitudeTrailColor(p1.altFt ?: ac.lastAltFt)
+                            drawLine(
+                                color = segColor,
+                                start = Offset(x0, y0),
+                                end = Offset(x1, y1),
+                                strokeWidth = if (isSel) 4f else 2.8f
+                            )
+                        }
+                    }
+
+                    val dxKm = (lon - centerLon) * 111.32 * cosLat
+                    val dyKm = (lat - centerLat) * 110.57
+                    val px = cx + (dxKm / rangeKm).toFloat() * maxR
+                    val py = cy - (dyKm / rangeKm).toFloat() * maxR
+                    val heading = (ac.trackDeg ?: 0).toFloat()
+                    val planeColor = when {
+                        ac.isEmergency -> Color(0xFFEF4444)
+                        isSel -> Color(0xFFFBBF24)
+                        isWatch -> Color(0xFFFDE047)
+                        else -> Color(0xFF34D399)
+                    }
+
+                    if (ac.isEmergency) {
+                        drawCircle(
+                            color = Color(0x66EF4444),
+                            radius = 20f,
+                            center = Offset(px, py),
+                            style = Stroke(width = 3f)
+                        )
+                    } else if (isWatch) {
+                        drawCircle(
+                            color = Color(0xAAFBBD23),
+                            radius = 18f,
+                            center = Offset(px, py),
+                            style = Stroke(width = 2.5f)
+                        )
+                    }
+
+                    rotate(degrees = heading, pivot = Offset(px, py)) {
+                        val arrow = Path().apply {
+                            moveTo(px, py - 15f)
+                            lineTo(px + 10f, py + 11f)
+                            lineTo(px, py + 5f)
+                            lineTo(px - 10f, py + 11f)
+                            close()
+                        }
+                        drawPath(arrow, color = planeColor)
+                    }
+
+                    val tag = formatRadarLabel(ac, isWatch, labelMode)
+                    drawContext.canvas.nativeCanvas.drawText(tag, px + 14f, py + 6f, labelPaint)
+                }
+                }
+            }
+
+            if (positioned.isEmpty()) {
+                Text(
+                    text = if (liveFeed.isEmpty()) {
+                        "Esperando aviones con posición GPS/CPR..."
+                    } else {
+                        "Recibiendo ${liveFeed.size} avión(es); esperando trama de posición CPR..."
+                    },
+                    color = Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun mercX(lon: Double): Double = (lon + 180.0) / 360.0
+
+private fun mercY(lat: Double): Double {
+    val rad = Math.toRadians(lat.coerceIn(-85.0, 85.0))
+    return (1.0 - ln(tan(rad) + 1.0 / cos(rad)) / PI) / 2.0
+}
+
+private fun invMercX(x: Double): Double = x * 360.0 - 180.0
+
+private fun invMercY(y: Double): Double {
+    val n = PI - 2.0 * PI * y
+    return Math.toDegrees(atan(sinh(n)))
+}
+
+private fun altitudeTrailColor(altFt: Int?): Color = when {
+    altFt == null -> Color(0x9922D3EE)
+    altFt < 10000 -> Color(0xCC34D399)
+    altFt < 25000 -> Color(0xCC22D3EE)
+    altFt < 35000 -> Color(0xCC38BDF8)
+    else -> Color(0xCCA78BFA)
+}
+
+private fun formatRadarLabel(
+    ac: AircraftRecord,
+    isWatchlist: Boolean,
+    mode: RadarLabelMode
+): String {
+    val base = ac.callsign.ifEmpty { ac.icao }
+    val prefix = buildString {
+        if (ac.isEmergency) append("!${ac.emergencyCode} ")
+        if (isWatchlist) append("★")
+    }
+    val vrArrow = ac.verticalRateFpm?.let { vr ->
+        when {
+            vr >= 200 -> "▲"
+            vr <= -200 -> "▼"
+            else -> ""
+        }
+    } ?: ""
+    return when (mode) {
+        RadarLabelMode.MIN -> "$prefix$base"
+        RadarLabelMode.STD -> buildString {
+            append(prefix).append(base)
+            ac.lastAltFt?.let { append(" FL${it / 100}") }
+            if (vrArrow.isNotEmpty()) append(vrArrow)
+        }
+        RadarLabelMode.FULL -> buildString {
+            append(prefix).append(base)
+            if (ac.typeCode.isNotEmpty()) append(" [${ac.typeCode}]")
+            ac.lastAltFt?.let { append(" FL${it / 100}") }
+            ac.groundSpeedKt?.let { append(" ${it}kt") }
+            ac.verticalRateFpm?.let { vr ->
+                if (kotlin.math.abs(vr) >= 200) {
+                    append(if (vr > 0) " ▲+${vr}" else " ▼$vr")
+                }
+            }
+        }
+    }
+}
+
+private fun destLatLon(latDeg: Double, lonDeg: Double, bearingDeg: Double, distKm: Double): Pair<Double, Double> {
+    val r = 6371.0
+    val d = distKm / r
+    val brg = Math.toRadians(bearingDeg)
+    val lat1 = Math.toRadians(latDeg)
+    val lon1 = Math.toRadians(lonDeg)
+    val sinLat2 = kotlin.math.sin(lat1) * cos(d) + cos(lat1) * kotlin.math.sin(d) * cos(brg)
+    val lat2 = kotlin.math.asin(sinLat2.coerceIn(-1.0, 1.0))
+    val lon2 = lon1 + kotlin.math.atan2(
+        kotlin.math.sin(brg) * kotlin.math.sin(d) * cos(lat1),
+        cos(d) - kotlin.math.sin(lat1) * kotlin.math.sin(lat2)
+    )
+    return Math.toDegrees(lat2).coerceIn(-85.0, 85.0) to Math.toDegrees(lon2)
+}
