@@ -34,6 +34,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,8 @@ fun AvioDexScreen(
     onUpdateStation: (Double, Double) -> Unit,
     onRequestGpsStation: () -> Unit = {},
     onDismissStationSetup: () -> Unit = {},
+    onCycleLiveTimeout: () -> Unit = {},
+    onPruneStaleLive: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
     onRequestPermissions: () -> Unit
@@ -84,6 +87,13 @@ fun AvioDexScreen(
 
     val inspectedRecord = inspectedIcao?.let { icao ->
         state.pokedex.find { it.icao == icao } ?: state.liveFeed.find { it.icao == icao }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000L)
+            onPruneStaleLive()
+        }
     }
 
     Scaffold(
@@ -202,25 +212,45 @@ fun AvioDexScreen(
                     onOpenAircraft = { inspectedIcao = it.icao }
                 )
                 1 -> {
-                    if (state.liveFeed.isEmpty()) {
-                        EmptyCenterText("Esperando tramas ADS-B desde la Heltec V3...")
-                    } else {
-                        LazyColumn(
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            item { Spacer(modifier = Modifier.height(4.dp)) }
-                            items(state.liveFeed, key = { it.icao }) { record ->
-                                AircraftCard(
-                                    record = record,
-                                    modelPhotoPaths = state.modelPhotoPaths,
-                                    isWatchlist = record.typeCode in state.watchlistModels,
-                                    onClick = { inspectedIcao = record.icao }
-                                )
+                            Text(
+                                text = "En vivo · desaparecen tras ${state.liveTimeoutSec}s sin tramas",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF94A3B8)
+                            )
+                            FilterChip(
+                                selected = true,
+                                onClick = onCycleLiveTimeout,
+                                label = { Text("${state.liveTimeoutSec}s") }
+                            )
+                        }
+                        if (state.liveFeed.isEmpty()) {
+                            EmptyCenterText("Esperando tramas ADS-B desde la Heltec V3...")
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                item { Spacer(modifier = Modifier.height(4.dp)) }
+                                items(state.liveFeed, key = { it.icao }) { record ->
+                                    AircraftCard(
+                                        record = record,
+                                        modelPhotoPaths = state.modelPhotoPaths,
+                                        isWatchlist = record.typeCode in state.watchlistModels,
+                                        onClick = { inspectedIcao = record.icao }
+                                    )
+                                }
+                                item { Spacer(modifier = Modifier.height(12.dp)) }
                             }
-                            item { Spacer(modifier = Modifier.height(12.dp)) }
                         }
                     }
                 }

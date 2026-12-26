@@ -78,6 +78,16 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestGpsStation = { requestGpsStation() },
                     onDismissStationSetup = { repository.dismissStationSetupWithDefault() },
+                    onCycleLiveTimeout = {
+                        val next = when (repository.state.value.liveTimeoutSec) {
+                            60 -> 90
+                            90 -> 180
+                            180 -> 300
+                            else -> 60
+                        }
+                        repository.setLiveTimeoutSec(next)
+                    },
+                    onPruneStaleLive = { repository.pruneStaleLive() },
                     onToggleWatchlist = { typeCode ->
                         repository.toggleWatchlistModel(typeCode)
                     },
