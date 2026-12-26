@@ -1,6 +1,6 @@
 # AvioDex — Receptor ADS-B (1090 MHz) para Heltec WiFi LoRa 32 V3 + App Android
 
-Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.5.1** (`aviodex_android/`) con mapa vectorial offline, radar polar, modo noche OLED de alto contraste, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
+Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.5.2** (`aviodex_android/`) con mapa vectorial offline, radar polar, modo noche OLED de alto contraste, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
 
 > El firmware original para LilyGO T-Echo / T3-S3 (`firmware/`, `techo/`, `main/`, `models/`) y las herramientas de prueba (`host/`) se mantienen intactos del repositorio original.
 
@@ -40,7 +40,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
-## 2. App Android AvioDex v2.5.1 (`aviodex_android/`)
+## 2. App Android AvioDex v2.5.2 (`aviodex_android/`)
 
 - **Radar táctico (Mapa offline + Polar):**
   - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
