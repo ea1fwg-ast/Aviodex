@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,22 +13,42 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.aviodex.adsb.ble.AvioDexBleService
 import com.aviodex.adsb.data.AvioDexRepository
 import com.aviodex.adsb.data.NetworkGate
+import com.aviodex.adsb.data.StationLocationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: AvioDexRepository
+    private var gpsLocating by mutableStateOf(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         if (results.values.all { it }) {
             startBleService()
+        }
+    }
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.any { it }) {
+            fetchGpsStationNow()
+        } else {
+            gpsLocating = false
+            Toast.makeText(
+                this,
+                "Permiso de ubicación denegado. Puedes introducir las coordenadas manualmente.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -46,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 AvioDexScreen(
                     state = state,
                     networkStatus = netStatus,
+                    gpsLocating = gpsLocating,
                     onManualSync = {
                         lifecycleScope.launch(Dispatchers.IO) {
                             NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 40)
@@ -54,6 +76,8 @@ class MainActivity : ComponentActivity() {
                     onUpdateStation = { lat, lon ->
                         repository.setStationLocation(lat, lon)
                     },
+                    onRequestGpsStation = { requestGpsStation() },
+                    onDismissStationSetup = { repository.dismissStationSetupWithDefault() },
                     onToggleWatchlist = { typeCode ->
                         repository.toggleWatchlistModel(typeCode)
                     },
@@ -64,6 +88,40 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun requestGpsStation() {
+        if (gpsLocating) return
+        if (StationLocationHelper.hasLocationPermission(this)) {
+            fetchGpsStationNow()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    private fun fetchGpsStationNow() {
+        gpsLocating = true
+        StationLocationHelper.fetchSingleLocation(
+            context = this,
+            onResult = { lat, lon ->
+                gpsLocating = false
+                repository.setStationLocation(lat, lon)
+                Toast.makeText(
+                    this,
+                    String.format(Locale.US, "Estación fijada: %.4f, %.4f", lat, lon),
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onError = { msg ->
+                gpsLocating = false
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        )
     }
 
     private fun requiredPermissions(): Array<String> {

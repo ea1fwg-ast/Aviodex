@@ -218,8 +218,6 @@ fun RadarScreen(
         }
 
         if (selected != null) {
-            val sLat = selected.lat ?: 40.4168
-            val sLon = selected.lon ?: -3.7038
             val spec = AircraftModelCatalog.lookup(selected.typeCode)
             val rarity = spec?.rarity ?: Rarity.COMMON
             Card(
@@ -319,10 +317,15 @@ private fun OfflineMapView(
         polygons = withContext(Dispatchers.IO) { OfflineMapLoader.load(context) }
     }
 
-    var centerLat by remember { mutableDoubleStateOf(40.4168) }
-    var centerLon by remember { mutableDoubleStateOf(-3.7038) }
+    var centerLat by remember { mutableDoubleStateOf(stationLat) }
+    var centerLon by remember { mutableDoubleStateOf(stationLon) }
     var zoom by remember { mutableFloatStateOf(5.6f) }
     var autoCenteredOnce by remember { mutableStateOf(false) }
+
+    LaunchedEffect(stationLat, stationLon) {
+        centerLat = stationLat
+        centerLon = stationLon
+    }
 
     LaunchedEffect(positioned.size) {
         if (!autoCenteredOnce && positioned.isNotEmpty()) {
@@ -608,8 +611,8 @@ private fun OfflineMapView(
                         centerLon = positioned.mapNotNull { it.lon }.average()
                         zoom = 7.0f
                     } else {
-                        centerLat = 40.4168
-                        centerLon = -3.7038
+                        centerLat = stationLat
+                        centerLon = stationLon
                         zoom = 5.6f
                     }
                 },

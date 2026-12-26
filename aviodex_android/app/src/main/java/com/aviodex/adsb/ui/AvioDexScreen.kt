@@ -64,8 +64,11 @@ import java.util.Locale
 fun AvioDexScreen(
     state: AvioDexUiState,
     networkStatus: NetworkStatus,
+    gpsLocating: Boolean = false,
     onManualSync: () -> Unit,
     onUpdateStation: (Double, Double) -> Unit,
+    onRequestGpsStation: () -> Unit = {},
+    onDismissStationSetup: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
     onRequestPermissions: () -> Unit
@@ -292,12 +295,23 @@ fun AvioDexScreen(
                 }
                 3 -> RankingsScreen(
                     state = state,
+                    gpsLocating = gpsLocating,
                     onUpdateStation = onUpdateStation,
+                    onRequestGpsStation = onRequestGpsStation,
                     onResetCoverage = onResetCoverage,
                     onSelectAircraft = { inspectedIcao = it.icao }
                 )
             }
         }
+    }
+
+    if (!state.stationConfigured) {
+        StationSetupDialog(
+            gpsLocating = gpsLocating,
+            onRequestGps = onRequestGpsStation,
+            onSaveManual = onUpdateStation,
+            onDismiss = onDismissStationSetup
+        )
     }
 
     if (inspectedRecord != null) {

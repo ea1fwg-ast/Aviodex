@@ -19,7 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -32,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +68,9 @@ private enum class RankingCategory(val label: String) {
 @Composable
 fun RankingsScreen(
     state: AvioDexUiState,
+    gpsLocating: Boolean = false,
     onUpdateStation: (Double, Double) -> Unit,
+    onRequestGpsStation: () -> Unit = {},
     onResetCoverage: () -> Unit = {},
     onSelectAircraft: (AircraftRecord) -> Unit
 ) {
@@ -340,6 +345,11 @@ fun RankingsScreen(
         StationEditDialog(
             initialLat = state.stationLat,
             initialLon = state.stationLon,
+            gpsLocating = gpsLocating,
+            onRequestGps = {
+                showStationDialog = false
+                onRequestGpsStation()
+            },
             onDismiss = { showStationDialog = false },
             onSave = { lat, lon ->
                 onUpdateStation(lat, lon)
@@ -512,9 +522,76 @@ private fun EmptyRankText(msg: String) {
 }
 
 @Composable
+fun StationSetupDialog(
+    gpsLocating: Boolean,
+    onRequestGps: () -> Unit,
+    onSaveManual: (Double, Double) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var latText by remember { mutableStateOf("") }
+    var lonText by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ubicación de tu estación") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "AvioDex usa la ubicación de tu antena para calcular distancias (km), cobertura 360° y centrar el radar. Todo queda guardado solo en tu móvil.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(
+                    enabled = !gpsLocating,
+                    onClick = onRequestGps,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (gpsLocating) "Obteniendo GPS..." else "Usar GPS del dispositivo")
+                }
+                OutlinedTextField(
+                    value = latText,
+                    onValueChange = { latText = it.take(12) },
+                    label = { Text("Latitud manual (ej. 43.3619)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = lonText,
+                    onValueChange = { lonText = it.take(12) },
+                    label = { Text("Longitud manual (ej. -5.8494)") },
+                    singleLine = true
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val lat = latText.trim().replace(',', '.').toDoubleOrNull()
+                val lon = lonText.trim().replace(',', '.').toDoubleOrNull()
+                if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+                    errorMsg = "Introduce coordenadas válidas o pulsa Usar GPS"
+                } else {
+                    onSaveManual(lat, lon)
+                }
+            }) {
+                Text("Guardar coordenadas")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Más tarde") }
+        }
+    )
+}
+
+@Composable
 private fun StationEditDialog(
     initialLat: Double,
     initialLon: Double,
+    gpsLocating: Boolean,
+    onRequestGps: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (Double, Double) -> Unit
 ) {
@@ -522,15 +599,29 @@ private fun StationEditDialog(
     var lonText by remember { mutableStateOf(String.format(Locale.US, "%.4f", initialLon)) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(initialLat, initialLon) {
+        latText = String.format(Locale.US, "%.4f", initialLat)
+        lonText = String.format(Locale.US, "%.4f", initialLon)
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Coordenadas de mi estación") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Se usan para calcular la distancia real (km) en el ranking sin pedir permiso de GPS.",
+                    "Puedes obtener tu ubicación actual mediante GPS o introducir las coordenadas manualmente.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Button(
+                    enabled = !gpsLocating,
+                    onClick = onRequestGps,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (gpsLocating) "Obteniendo GPS..." else "Usar GPS del dispositivo")
+                }
                 OutlinedTextField(
                     value = latText,
                     onValueChange = { latText = it.take(12) },
