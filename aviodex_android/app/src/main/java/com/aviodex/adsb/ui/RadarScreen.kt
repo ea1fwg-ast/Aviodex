@@ -658,7 +658,7 @@ private fun PolarRadarView(
     }
     val ringPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#7DD3FC")
+            color = android.graphics.Color.parseColor("#86EFAC")
             textSize = 26f
             isAntiAlias = true
             isFakeBoldText = true
@@ -667,7 +667,7 @@ private fun PolarRadarView(
     }
     val cardinalPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.WHITE
+            color = android.graphics.Color.parseColor("#4ADE80")
             textSize = 27f
             isAntiAlias = true
             isFakeBoldText = true
@@ -742,15 +742,15 @@ private fun PolarRadarView(
                 }
 
                 val diag = maxR * 0.7071f
-                drawLine(Color(0x6622C55E), Offset(cx - diag, cy - diag), Offset(cx + diag, cy + diag), strokeWidth = 1.6f)
-                drawLine(Color(0x6622C55E), Offset(cx - diag, cy + diag), Offset(cx + diag, cy - diag), strokeWidth = 1.6f)
-                drawLine(Color(0xCC38BDF8), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.6f)
-                drawLine(Color(0xCC38BDF8), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.6f)
+                drawLine(Color(0xBB22C55E), Offset(cx - diag, cy - diag), Offset(cx + diag, cy + diag), strokeWidth = 2.0f)
+                drawLine(Color(0xBB22C55E), Offset(cx - diag, cy + diag), Offset(cx + diag, cy - diag), strokeWidth = 2.0f)
+                drawLine(Color(0xFF4ADE80), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.6f)
+                drawLine(Color(0xFF4ADE80), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.6f)
                 drawContext.canvas.nativeCanvas.drawText("N", cx - 9f, cy - maxR - 10f, cardinalPaint)
                 drawContext.canvas.nativeCanvas.drawText("S", cx - 9f, cy + maxR + 26f, cardinalPaint)
                 drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 9f, cardinalPaint)
                 drawContext.canvas.nativeCanvas.drawText("W", cx - maxR - 28f, cy + 9f, cardinalPaint)
-                drawCircle(color = Color(0xFF38BDF8), radius = 7f, center = Offset(cx, cy))
+                drawCircle(color = Color(0xFF4ADE80), radius = 7f, center = Offset(cx, cy))
                 drawCircle(color = Color.White, radius = 3.5f, center = Offset(cx, cy))
 
                 if (showCoverage && coverageSectorsKm.any { it > 0.0 }) {
