@@ -62,6 +62,37 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
+## 3. Cómo usar la app
+
+1. **Enciende la Heltec V3 y lee el PIN BLE:** al arrancar con la antena conectada, la pantalla OLED muestra el código de emparejamiento `BLE PIN XXXXXX` (desaparece automáticamente en cuanto se conecta el móvil).
+2. **Empareja desde AvioDex:** abre la app en tu móvil Android, concede permisos de Bluetooth cercano y notificaciones (sin permiso de ubicación) e introduce el PIN de 6 dígitos al solicitarse el enlace seguro `AvioDex-V3`.
+3. **Sincronización inicial única (`🔒 Offline`):** al abrir la app, `NetworkGate` se conecta una única vez por HTTPS (`api.planespotters.net` y `hexdb.io`) para descargar fotos y metadatos pendientes, y bloquea automáticamente el acceso a red durante el resto de la sesión (puedes lanzar una resincronización puntual desde el icono superior).
+4. **Explora las 4 pestañas:**
+   - **Radar:** alterna entre **Mapa** offline y **Polar** (25–200 km), activa **Estelas** por altitud, **Cobertura** 360° de tu antena o cambia el detalle de etiquetas (`Std`, `Full`, `Min`). Los avisos rojos superiores destacan emergencias `7700`/`7600`/`7500`.
+   - **Vivo:** lista en tiempo real de las aeronaves recibidas con tasa de ascenso/descenso (`▲`/`▼`) y distancia.
+   - **Pokédex:** consulta los **114 modelos** (marca objetivos con `★ Watchlist`) o busca aviones concretos; desde cualquier ficha pulsa **Compartir carta AvioDex** para exportar una tarjeta PNG sin coordenadas privadas.
+   - **Récords:** revisa tu **Rango de Spotter** y **20 Medallas**, ajusta las coordenadas de tu estación para medir distancias reales, reinicia la rosa de cobertura o consulta el **Hall de la Fama** y los **Top 5**.
+
+---
+
+## 4. Capturas de pantalla de la app (entorno simulado Android 15)
+
+| Radar (Mapa offline + Estelas + 7700) | Radar Polar (Cobertura 360°) | Pokédex de Modelos (`★ Watchlist`) |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/01_radar_mapa.png" width="240" alt="Radar Mapa AvioDex" /> | <img src="docs/screenshots/02_radar_polar.png" width="240" alt="Radar Polar AvioDex" /> | <img src="docs/screenshots/03_pokedex_modelos.png" width="240" alt="Pokédex Modelos AvioDex" /> |
+| **Perfil y 20 Medallas** | **Hall de la Fama y Top 5** | **Carta Coleccionable PNG** |
+| <img src="docs/screenshots/04_perfil_medallas.png" width="240" alt="Perfil y Medallas" /> | <img src="docs/screenshots/05_hall_of_fame.png" width="240" alt="Hall de la Fama" /> | <img src="docs/screenshots/06_collector_card.png" width="240" alt="Carta Coleccionable PNG" /> |
+
+---
+
+## 5. Créditos y desarrollo asistido por IA
+
+- **Proyecto base:** [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb), creado por **Salvatore Sanfilippo (`antirez`)**.
+- **Adaptación Heltec V3, BLE y pruebas en hardware:** [`ea1fwg-ast`](https://github.com/ea1fwg-ast).
+- **Desarrollo asistido por IA:** portado del firmware, arquitectura BLE segura, aplicación Android **AvioDex** y batería de pruebas realizados con **Antigravity** (asistente agéntico de IA de **Google DeepMind** impulsado por la familia de modelos **Gemini**).
+
+---
+
 ## Licencia
 
 Al igual que el proyecto original [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb), este proyecto se distribuye bajo la **Licencia MIT** (ver [`LICENSE`](LICENSE)). Los componentes de terceros incluidos en el firmware conservan sus propios avisos en [`firmware/NOTICES.txt`](firmware/NOTICES.txt).
