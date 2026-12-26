@@ -63,7 +63,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by repository.state.collectAsState()
             val netStatus by NetworkGate.status.collectAsState()
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    background = androidx.compose.ui.graphics.Color(0xFF000000),
+                    surface = androidx.compose.ui.graphics.Color(0xFF0B1320),
+                    surfaceVariant = androidx.compose.ui.graphics.Color(0xFF162235),
+                    onBackground = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
+                    onSurface = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
+                    onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
+                    primary = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                    onPrimary = androidx.compose.ui.graphics.Color(0xFF020617)
+                )
+            ) {
                 AvioDexScreen(
                     state = state,
                     networkStatus = netStatus,
