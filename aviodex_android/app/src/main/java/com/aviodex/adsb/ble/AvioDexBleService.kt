@@ -69,10 +69,21 @@ class AvioDexBleService : Service() {
         super.onCreate()
         repository = AvioDexRepository.getInstance(applicationContext)
         NotificationHelper.createChannels(this)
-        startForeground(
-            NotificationHelper.SERVICE_NOTIFICATION_ID,
-            NotificationHelper.buildServiceNotification(this, "Buscando Heltec V3 (AvioDex-V3)...")
-        )
+        if (!hasScanPermission() || !hasConnectPermission()) {
+            repository.setConnectionState(BleConnectionState.MISSING_PERMISSION)
+            stopSelf()
+            return
+        }
+        try {
+            startForeground(
+                NotificationHelper.SERVICE_NOTIFICATION_ID,
+                NotificationHelper.buildServiceNotification(this, "Buscando Heltec V3 (AvioDex-V3)...")
+            )
+        } catch (_: Exception) {
+            repository.setConnectionState(BleConnectionState.MISSING_PERMISSION)
+            stopSelf()
+            return
+        }
         ContextCompat.registerReceiver(
             this,
             bondReceiver,
