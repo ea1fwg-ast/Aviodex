@@ -1,6 +1,6 @@
 # AvioDex — Receptor ADS-B (1090 MHz) para Heltec WiFi LoRa 32 V3 + App Android
 
-Fork de [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb) que adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.3.0** (`aviodex_android/`) con mapa vectorial offline, radar polar, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
+Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.4.0** (`aviodex_android/`) con mapa vectorial offline, radar polar, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
 
 > El firmware original para LilyGO T-Echo / T3-S3 (`firmware/`, `techo/`, `main/`, `models/`) y las herramientas de prueba (`host/`) se mantienen intactos del repositorio original.
 
@@ -40,7 +40,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
-## 2. App Android AvioDex v2.3.0 (`aviodex_android/`)
+## 2. App Android AvioDex v2.4.0 (`aviodex_android/`)
 
 - **Radar táctico (Mapa offline + Polar):**
   - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
@@ -65,7 +65,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 ## 3. Cómo usar la app
 
 1. **Enciende la Heltec V3 y lee el PIN BLE:** al arrancar con la antena conectada, la pantalla OLED muestra el código de emparejamiento `BLE PIN XXXXXX` (desaparece automáticamente en cuanto se conecta el móvil).
-2. **Empareja desde AvioDex:** abre la app en tu móvil Android, concede permisos de Bluetooth cercano y notificaciones (sin permiso de ubicación) e introduce el PIN de 6 dígitos al solicitarse el enlace seguro `AvioDex-V3`.
+2. **Empareja desde AvioDex y fija tu estación:** abre la app en tu móvil Android, concede permisos de Bluetooth cercano y notificaciones y introduce el PIN de 6 dígitos al solicitarse el enlace seguro `AvioDex-V3`. En el primer arranque podrás elegir **Usar GPS del dispositivo** (fijado puntual offline, sin seguimiento continuo) o introducir tus coordenadas manualmente para centrar el radar y calcular distancias reales.
 3. **Sincronización inicial única (`🔒 Offline`):** al abrir la app, `NetworkGate` se conecta una única vez por HTTPS (`api.planespotters.net` y `hexdb.io`) para descargar fotos y metadatos pendientes, y bloquea automáticamente el acceso a red durante el resto de la sesión (puedes lanzar una resincronización puntual desde el icono superior).
 4. **Explora las 4 pestañas:**
    - **Radar:** alterna entre **Mapa** offline y **Polar** (25–200 km), activa **Estelas** por altitud, **Cobertura** 360° de tu antena o cambia el detalle de etiquetas (`Std`, `Full`, `Min`). Los avisos rojos superiores destacan emergencias `7700`/`7600`/`7500`.
