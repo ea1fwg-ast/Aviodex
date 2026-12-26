@@ -276,7 +276,7 @@ fun AvioDexScreen(
                             Text(
                                 text = "En vivo · desaparecen tras ${state.liveTimeoutSec}s sin tramas",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF94A3B8)
+                                color = Color(0xFFE2E8F0)
                             )
                             FilterChip(
                                 selected = true,
@@ -491,9 +491,9 @@ private fun AircraftCard(
                 if (subtitle.isNotEmpty()) {
                     Text(
                         text = subtitle,
-                        color = Color(0xFF38BDF8),
+                        color = Color(0xFF7DD3FC),
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -512,7 +512,7 @@ private fun AircraftCard(
                 Text(
                     text = "${record.icao} · $altText$vrArrow$velText$distText · ${record.seenCount}x · ${timeFmt.format(Date(record.lastSeenMs))}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFCBD5E1),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
