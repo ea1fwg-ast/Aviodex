@@ -658,10 +658,20 @@ private fun PolarRadarView(
     }
     val ringPaint = remember {
         Paint().apply {
-            color = android.graphics.Color.parseColor("#94A3B8")
-            textSize = 25f
+            color = android.graphics.Color.parseColor("#7DD3FC")
+            textSize = 26f
             isAntiAlias = true
             isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
+        }
+    }
+    val cardinalPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = 27f
+            isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
         }
     }
 
@@ -718,26 +728,30 @@ private fun PolarRadarView(
                 for (i in 1..4) {
                     val r = maxR * i / 4f
                     drawCircle(
-                        color = Color(0xFF334155),
+                        color = if (i == 4) Color(0xFF4ADE80) else Color(0xCC22C55E),
                         radius = r,
                         center = Offset(cx, cy),
-                        style = Stroke(width = 2.4f)
+                        style = Stroke(width = if (i == 4) 3.0f else 2.4f)
                     )
                     drawContext.canvas.nativeCanvas.drawText(
                         "${rangeKm * i / 4}k",
                         cx + 6f,
-                        cy - r + 22f,
+                        cy - r + 24f,
                         ringPaint
                     )
                 }
 
-                drawLine(Color(0xFF334155), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.4f)
-                drawLine(Color(0xFF334155), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.4f)
-                drawContext.canvas.nativeCanvas.drawText("N", cx - 8f, cy - maxR - 10f, ringPaint)
-                drawContext.canvas.nativeCanvas.drawText("S", cx - 8f, cy + maxR + 24f, ringPaint)
-                drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 8f, ringPaint)
-                drawContext.canvas.nativeCanvas.drawText("W", cx - maxR - 26f, cy + 8f, ringPaint)
-                drawCircle(color = Color(0xFF38BDF8), radius = 5f, center = Offset(cx, cy))
+                val diag = maxR * 0.7071f
+                drawLine(Color(0x6622C55E), Offset(cx - diag, cy - diag), Offset(cx + diag, cy + diag), strokeWidth = 1.6f)
+                drawLine(Color(0x6622C55E), Offset(cx - diag, cy + diag), Offset(cx + diag, cy - diag), strokeWidth = 1.6f)
+                drawLine(Color(0xCC38BDF8), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.6f)
+                drawLine(Color(0xCC38BDF8), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.6f)
+                drawContext.canvas.nativeCanvas.drawText("N", cx - 9f, cy - maxR - 10f, cardinalPaint)
+                drawContext.canvas.nativeCanvas.drawText("S", cx - 9f, cy + maxR + 26f, cardinalPaint)
+                drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 9f, cardinalPaint)
+                drawContext.canvas.nativeCanvas.drawText("W", cx - maxR - 28f, cy + 9f, cardinalPaint)
+                drawCircle(color = Color(0xFF38BDF8), radius = 7f, center = Offset(cx, cy))
+                drawCircle(color = Color.White, radius = 3.5f, center = Offset(cx, cy))
 
                 if (showCoverage && coverageSectorsKm.any { it > 0.0 }) {
                     val rosePath = Path()
@@ -750,8 +764,8 @@ private fun PolarRadarView(
                         if (i == 0) rosePath.moveTo(rx, ry) else rosePath.lineTo(rx, ry)
                     }
                     rosePath.close()
-                    drawPath(rosePath, color = Color(0x2B22D3EE))
-                    drawPath(rosePath, color = Color(0xEE22D3EE), style = Stroke(width = 2.6f))
+                    drawPath(rosePath, color = Color(0x3322D3EE))
+                    drawPath(rosePath, color = Color(0xFF22D3EE), style = Stroke(width = 3.0f))
                 }
 
                 val cosLat = cos(Math.toRadians(centerLat)).coerceAtLeast(0.1)
