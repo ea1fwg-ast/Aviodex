@@ -2,6 +2,7 @@ package com.aviodex.adsb.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,12 +24,14 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -57,11 +60,14 @@ import com.aviodex.adsb.data.AvioDexUiState
 import com.aviodex.adsb.data.BleConnectionState
 import com.aviodex.adsb.data.NetworkStatus
 import com.aviodex.adsb.data.SyncPhase
+import com.aviodex.adsb.data.UpdateDownloadState
+import com.aviodex.adsb.data.UpdateInfo
 import com.aviodex.adsb.model.AircraftModelCatalog
 import com.aviodex.adsb.model.AircraftRecord
 import com.aviodex.adsb.model.Rarity
 import com.aviodex.adsb.model.SilhouetteType
 import com.aviodex.adsb.model.SpotterProgression
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +86,8 @@ fun AvioDexScreen(
     onPruneStaleLive: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
+    onStartAutoUpdate: (UpdateInfo) -> Unit = {},
+    onInstallDownloadedUpdate: (File) -> Unit = {},
     onRequestPermissions: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -138,10 +146,15 @@ fun AvioDexScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isSyncing) {
-                                    "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
-                                } else {
-                                    "Offline"
+                                text = when (val dl = networkStatus.updateDownloadState) {
+                                    is UpdateDownloadState.Downloading ->
+                                        if (dl.progressPct >= 0) "OTA ${dl.progressPct}%" else "OTA..."
+                                    is UpdateDownloadState.Verifying -> "Verificando"
+                                    else -> if (isSyncing) {
+                                        "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
+                                    } else {
+                                        "Offline"
+                                    }
                                 },
                                 color = if (isSyncing) Color(0xFF38BDF8) else Color(0xFF34D399),
                                 style = MaterialTheme.typography.labelSmall,
@@ -188,45 +201,153 @@ fun AvioDexScreen(
             }
 
             val update = networkStatus.availableUpdate
+            val dlState = networkStatus.updateDownloadState
             if (update != null && dismissedUpdateVersion != update.latestVersion) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F2942))
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F2942)),
+                    border = BorderStroke(1.dp, Color(0xFF38BDF8))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Icon(
-                            Icons.Default.SystemUpdate,
-                            contentDescription = null,
-                            tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Nueva versión v${update.latestVersion} disponible",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = {
-                            if (update.releaseUrl.startsWith("https://github.com/ea1fwg-ast/Aviodex/releases/")) {
-                                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
-                                context.startActivity(viewIntent)
-                            }
-                        }) {
-                            Text("Ver Release")
-                        }
-                        IconButton(
-                            onClick = { dismissedUpdateVersion = update.latestVersion },
-                            modifier = Modifier.size(28.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when (dlState) {
+                                    is UpdateDownloadState.Idle ->
+                                        "Nueva versión v${update.latestVersion} disponible"
+                                    is UpdateDownloadState.Downloading ->
+                                        if (dlState.progressPct >= 0) {
+                                            "Descargando v${update.latestVersion}... ${dlState.progressPct}%"
+                                        } else {
+                                            "Descargando v${update.latestVersion}..."
+                                        }
+                                    is UpdateDownloadState.Verifying ->
+                                        "Verificando SHA-256 y firma digital..."
+                                    is UpdateDownloadState.ReadyToInstall ->
+                                        if (dlState.needsUnknownSourcesPermission) {
+                                            "Permite instalar apps desde AvioDex y pulsa Instalar"
+                                        } else {
+                                            "v${update.latestVersion} verificada (SHA-256 OK)"
+                                        }
+                                    is UpdateDownloadState.Error ->
+                                        "Error: ${dlState.message}"
+                                },
+                                color = if (dlState is UpdateDownloadState.Error) Color(0xFFFCA5A5) else Color(0xFFF8FAFC),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            when (dlState) {
+                                is UpdateDownloadState.Idle -> {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    if (update.apkDownloadUrl.isNotEmpty()) {
+                                        Button(
+                                            onClick = { onStartAutoUpdate(update) },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color(0xFF38BDF8),
+                                                contentColor = Color(0xFF020617)
+                                            )
+                                        ) {
+                                            Text("Actualizar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                        }
+                                    } else {
+                                        TextButton(onClick = {
+                                            if (update.releaseUrl.startsWith("https://github.com/ea1fwg-ast/Aviodex/releases/")) {
+                                                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
+                                                context.startActivity(viewIntent)
+                                            }
+                                        }) {
+                                            Text("Ver Release")
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { dismissedUpdateVersion = update.latestVersion },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                is UpdateDownloadState.Downloading, is UpdateDownloadState.Verifying -> {
+                                    // Keep active transfer visible without dismiss button
+                                }
+                                is UpdateDownloadState.ReadyToInstall -> {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { onInstallDownloadedUpdate(dlState.apkFile) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF34D399),
+                                            contentColor = Color(0xFF020617)
+                                        )
+                                    ) {
+                                        Text("Instalar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    IconButton(
+                                        onClick = { dismissedUpdateVersion = update.latestVersion },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                                is UpdateDownloadState.Error -> {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Button(
+                                        onClick = { onStartAutoUpdate(update) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF38BDF8),
+                                            contentColor = Color(0xFF020617)
+                                        )
+                                    ) {
+                                        Text("Reintentar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    IconButton(
+                                        onClick = { dismissedUpdateVersion = update.latestVersion },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                        if (dlState is UpdateDownloadState.Downloading) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            if (dlState.progressPct in 0..100) {
+                                LinearProgressIndicator(
+                                    progress = { dlState.progressPct / 100f },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color(0xFF38BDF8),
+                                    trackColor = Color(0xFF1E3A5F)
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = Color(0xFF38BDF8),
+                                    trackColor = Color(0xFF1E3A5F)
+                                )
+                            }
+                        } else if (dlState is UpdateDownloadState.Verifying) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color(0xFF34D399),
+                                trackColor = Color(0xFF1E3A5F)
+                            )
                         }
                     }
                 }

@@ -20,8 +20,8 @@ android {
         applicationId = "com.aviodex.adsb"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.5.2"
+        versionCode = 13
+        versionName = "2.6.0"
     }
 
     signingConfigs {

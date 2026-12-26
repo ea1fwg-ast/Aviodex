@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class SyncPhase {
@@ -19,11 +20,13 @@ data class NetworkStatus(
     val syncedCount: Int = 0,
     val totalPending: Int = 0,
     val lastSyncMs: Long = 0L,
-    val availableUpdate: UpdateInfo? = null
+    val availableUpdate: UpdateInfo? = null,
+    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle
 )
 
 object NetworkGate {
     private val gateOpen = AtomicBoolean(false)
+    private val abortEnrichment = AtomicBoolean(false)
     private val _status = MutableStateFlow(NetworkStatus())
     val status: StateFlow<NetworkStatus> = _status.asStateFlow()
 
@@ -35,13 +38,14 @@ object NetworkGate {
         maxItems: Int = 40
     ) {
         if (!gateOpen.compareAndSet(false, true)) return
+        abortEnrichment.set(false)
         var foundUpdate: UpdateInfo? = _status.value.availableUpdate
         try {
             foundUpdate = UpdateChecker.checkLatestRelease(context.applicationContext) ?: foundUpdate
             OfflineAircraftDb.preload(context.applicationContext)
             repository.resolveOfflineBackfill()
             val pending = repository.getRecordsNeedingEnrichment(maxItems)
-            _status.value = NetworkStatus(
+            _status.value = _status.value.copy(
                 phase = SyncPhase.SYNCING,
                 syncedCount = 0,
                 totalPending = pending.size,
@@ -49,6 +53,7 @@ object NetworkGate {
             )
             var done = 0
             for (rec in pending) {
+                if (abortEnrichment.get()) break
                 if (!AircraftEnricher.tryBegin(rec.icao)) continue
                 try {
                     val meta = if (rec.typeCode.isEmpty() || rec.operatorName.isEmpty()) {
@@ -69,12 +74,13 @@ object NetworkGate {
                         repository.applyEnrichment(rec.icao, meta, photo)
                     }
                     done++
-                    _status.value = NetworkStatus(
+                    _status.value = _status.value.copy(
                         phase = SyncPhase.SYNCING,
                         syncedCount = done,
                         totalPending = pending.size,
                         availableUpdate = foundUpdate
                     )
+                    if (abortEnrichment.get()) break
                     delay(120L)
                 } finally {
                     AircraftEnricher.finish(rec.icao)
@@ -84,6 +90,7 @@ object NetworkGate {
             gateOpen.set(false)
             _status.value = _status.value.copy(
                 phase = SyncPhase.LOCKED_OFFLINE,
+                availableUpdate = foundUpdate,
                 lastSyncMs = System.currentTimeMillis()
             )
         }
@@ -127,5 +134,100 @@ object NetworkGate {
                 lastSyncMs = System.currentTimeMillis()
             )
         }
+    }
+
+    suspend fun checkUpdateOnly(
+        context: Context,
+        overrideInstalledVersion: String? = null
+    ): UpdateInfo? {
+        if (!acquireGateWithPreempt()) return null
+        return try {
+            UpdateChecker.checkLatestRelease(context.applicationContext, overrideInstalledVersion)
+        } finally {
+            gateOpen.set(false)
+            _status.value = _status.value.copy(
+                phase = SyncPhase.LOCKED_OFFLINE,
+                lastSyncMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    suspend fun runUpdateDownload(
+        context: Context,
+        update: UpdateInfo,
+        enforceSameSignature: Boolean = true,
+        enforceVersionUpgrade: Boolean = true
+    ): Result<File> {
+        if (!acquireGateWithPreempt()) {
+            val msg = "La red está ocupada; inténtalo de nuevo"
+            _status.value = _status.value.copy(updateDownloadState = UpdateDownloadState.Error(msg))
+            return Result.failure(IllegalStateException(msg))
+        }
+        return try {
+            _status.value = _status.value.copy(
+                phase = SyncPhase.SYNCING,
+                updateDownloadState = UpdateDownloadState.Downloading(0)
+            )
+            val result = UpdateChecker.downloadAndVerifyApk(
+                context = context.applicationContext,
+                update = update,
+                enforceSameSignature = enforceSameSignature,
+                enforceVersionUpgrade = enforceVersionUpgrade,
+                onProgress = { pct ->
+                    _status.value = _status.value.copy(
+                        updateDownloadState = UpdateDownloadState.Downloading(pct)
+                    )
+                },
+                onVerifying = {
+                    _status.value = _status.value.copy(
+                        updateDownloadState = UpdateDownloadState.Verifying
+                    )
+                }
+            )
+            result.onSuccess { file ->
+                _status.value = _status.value.copy(
+                    updateDownloadState = UpdateDownloadState.ReadyToInstall(file)
+                )
+            }.onFailure { err ->
+                _status.value = _status.value.copy(
+                    updateDownloadState = UpdateDownloadState.Error(err.message ?: "Error al descargar")
+                )
+            }
+            result
+        } finally {
+            gateOpen.set(false)
+            _status.value = _status.value.copy(
+                phase = SyncPhase.LOCKED_OFFLINE,
+                lastSyncMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun markUpdateNeedsPermission(apkFile: File, needsPermission: Boolean) {
+        _status.value = _status.value.copy(
+            updateDownloadState = UpdateDownloadState.ReadyToInstall(apkFile, needsPermission)
+        )
+    }
+
+    fun setDebugAvailableUpdate(update: UpdateInfo) {
+        _status.value = _status.value.copy(
+            availableUpdate = update,
+            updateDownloadState = UpdateDownloadState.Idle
+        )
+    }
+
+    private suspend fun acquireGateWithPreempt(): Boolean {
+        abortEnrichment.set(true)
+        var waitedMs = 0L
+        while (!gateOpen.compareAndSet(false, true)) {
+            if (waitedMs >= 10_000L) {
+                abortEnrichment.set(false)
+                return false
+            }
+            delay(100L)
+            waitedMs += 100L
+        }
+        abortEnrichment.set(false)
+        return true
     }
 }

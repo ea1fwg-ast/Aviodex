@@ -19,15 +19,22 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.aviodex.adsb.ble.AvioDexBleService
 import com.aviodex.adsb.data.AvioDexRepository
+import com.aviodex.adsb.data.InstallLaunchResult
 import com.aviodex.adsb.data.NetworkGate
 import com.aviodex.adsb.data.StationLocationHelper
+import com.aviodex.adsb.data.UpdateChecker
+import com.aviodex.adsb.data.UpdateDownloadState
+import com.aviodex.adsb.data.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: AvioDexRepository
     private var gpsLocating by mutableStateOf(false)
+    private var pendingInstallAfterSettings = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -105,8 +112,60 @@ class MainActivity : ComponentActivity() {
                     onResetCoverage = {
                         repository.resetCoverageRose()
                     },
+                    onStartAutoUpdate = { update -> startAutoUpdate(update) },
+                    onInstallDownloadedUpdate = { file -> triggerInstall(file) },
                     onRequestPermissions = { ensurePermissionsAndStart() }
                 )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingInstallAfterSettings &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.canRequestPackageInstalls()
+        ) {
+            val st = NetworkGate.status.value.updateDownloadState
+            if (st is UpdateDownloadState.ReadyToInstall && st.apkFile.exists()) {
+                pendingInstallAfterSettings = false
+                triggerInstall(st.apkFile)
+            }
+        }
+    }
+
+    private fun startAutoUpdate(update: UpdateInfo) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = NetworkGate.runUpdateDownload(applicationContext, update)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { file ->
+                    triggerInstall(file)
+                }
+            }
+        }
+    }
+
+    private fun triggerInstall(apkFile: File) {
+        when (UpdateChecker.launchApkInstaller(this, apkFile)) {
+            InstallLaunchResult.LAUNCHED_INSTALLER -> {
+                pendingInstallAfterSettings = false
+                NetworkGate.markUpdateNeedsPermission(apkFile, false)
+            }
+            InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION -> {
+                pendingInstallAfterSettings = true
+                NetworkGate.markUpdateNeedsPermission(apkFile, true)
+                Toast.makeText(
+                    this,
+                    "Activa 'Permitir desde esta fuente' y vuelve atrás para instalar",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            InstallLaunchResult.FAILED -> {
+                Toast.makeText(
+                    this,
+                    "No se pudo abrir el instalador de Android",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
