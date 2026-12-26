@@ -1,5 +1,7 @@
 package com.aviodex.adsb.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,7 +36,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +86,8 @@ fun AvioDexScreen(
     var pokedexSubMode by remember { mutableIntStateOf(0) } // 0 = Modelos, 1 = Aviones
     var searchQuery by remember { mutableStateOf("") }
     var inspectedIcao by remember { mutableStateOf<String?>(null) }
+    var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     val spotterProfile = remember(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm) {
         SpotterProgression.compute(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm)
@@ -174,6 +182,51 @@ fun AvioDexScreen(
                         )
                         Button(onClick = onRequestPermissions) {
                             Text("Conceder")
+                        }
+                    }
+                }
+            }
+
+            val update = networkStatus.availableUpdate
+            if (update != null && dismissedUpdateVersion != update.latestVersion) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F2942))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.SystemUpdate,
+                            contentDescription = null,
+                            tint = Color(0xFF38BDF8),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Nueva versión v${update.latestVersion} disponible",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            if (update.releaseUrl.startsWith("https://github.com/ea1fwg-ast/Aviodex/releases/")) {
+                                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl))
+                                context.startActivity(viewIntent)
+                            }
+                        }) {
+                            Text("Ver Release")
+                        }
+                        IconButton(
+                            onClick = { dismissedUpdateVersion = update.latestVersion },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
