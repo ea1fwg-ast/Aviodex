@@ -18,7 +18,8 @@ data class NetworkStatus(
     val phase: SyncPhase = SyncPhase.IDLE,
     val syncedCount: Int = 0,
     val totalPending: Int = 0,
-    val lastSyncMs: Long = 0L
+    val lastSyncMs: Long = 0L,
+    val availableUpdate: UpdateInfo? = null
 )
 
 object NetworkGate {
@@ -34,14 +35,17 @@ object NetworkGate {
         maxItems: Int = 40
     ) {
         if (!gateOpen.compareAndSet(false, true)) return
+        var foundUpdate: UpdateInfo? = _status.value.availableUpdate
         try {
+            foundUpdate = UpdateChecker.checkLatestRelease(context.applicationContext) ?: foundUpdate
             OfflineAircraftDb.preload(context.applicationContext)
             repository.resolveOfflineBackfill()
             val pending = repository.getRecordsNeedingEnrichment(maxItems)
             _status.value = NetworkStatus(
                 phase = SyncPhase.SYNCING,
                 syncedCount = 0,
-                totalPending = pending.size
+                totalPending = pending.size,
+                availableUpdate = foundUpdate
             )
             var done = 0
             for (rec in pending) {
@@ -68,7 +72,8 @@ object NetworkGate {
                     _status.value = NetworkStatus(
                         phase = SyncPhase.SYNCING,
                         syncedCount = done,
-                        totalPending = pending.size
+                        totalPending = pending.size,
+                        availableUpdate = foundUpdate
                     )
                     delay(120L)
                 } finally {
