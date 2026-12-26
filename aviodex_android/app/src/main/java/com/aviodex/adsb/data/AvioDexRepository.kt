@@ -39,6 +39,7 @@ data class AvioDexUiState(
     val stationLat: Double = 40.4168,
     val stationLon: Double = -3.7038,
     val stationConfigured: Boolean = false,
+    val liveTimeoutSec: Int = 90,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
     val watchlistModels: Set<String> = emptySet()
 )
@@ -71,6 +72,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private var stationLat = 40.4168
     private var stationLon = -3.7038
     private var stationCustom = false
+    private var liveTimeoutSec = 90
 
     private val _state = MutableStateFlow(AvioDexUiState())
     val state: StateFlow<AvioDexUiState> = _state.asStateFlow()
@@ -119,6 +121,38 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             saveStationLocked()
             emitStateLocked()
         }
+    }
+
+    fun setLiveTimeoutSec(seconds: Int) {
+        synchronized(lock) {
+            liveTimeoutSec = seconds.coerceIn(30, 600)
+            saveStationLocked()
+            pruneStaleLiveLocked(System.currentTimeMillis())
+            emitStateLocked()
+        }
+    }
+
+    fun pruneStaleLive(nowMs: Long = System.currentTimeMillis()): Int {
+        synchronized(lock) {
+            val removed = pruneStaleLiveLocked(nowMs)
+            if (removed > 0) {
+                emitStateLocked()
+            }
+            return removed
+        }
+    }
+
+    private fun pruneStaleLiveLocked(nowMs: Long): Int {
+        val cutoff = nowMs - liveTimeoutSec * 1000L
+        var removed = 0
+        val it = liveBuffer.iterator()
+        while (it.hasNext()) {
+            if (it.next().lastSeenMs < cutoff) {
+                it.remove()
+                removed++
+            }
+        }
+        return removed
     }
 
     fun resetCoverageRose() {
@@ -277,6 +311,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                     records[event.icao] = updated
                     liveBuffer.removeAll { it.icao == updated.icao }
                     liveBuffer.addFirst(updated)
+                    pruneStaleLiveLocked(now)
                     while (liveBuffer.size > 40) liveBuffer.removeLast()
 
                     saveToDiskLocked()
@@ -474,6 +509,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             stationLat = stationLat,
             stationLon = stationLon,
             stationConfigured = stationCustom,
+            liveTimeoutSec = liveTimeoutSec,
             coverageSectorsKm = coverageSectors.toList(),
             watchlistModels = watchlistModels.toSet()
         )
@@ -532,6 +568,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 stationLon = lon
                 stationCustom = o.optBoolean("custom", true)
             }
+            liveTimeoutSec = o.optInt("liveTimeoutSec", 90).coerceIn(30, 600)
         } catch (_: Exception) {
         }
     }
@@ -542,6 +579,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 put("lat", stationLat)
                 put("lon", stationLon)
                 put("custom", stationCustom)
+                put("liveTimeoutSec", liveTimeoutSec)
             }
             stationFile.writeText(o.toString(), Charsets.UTF_8)
         } catch (_: Exception) {
