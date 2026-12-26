@@ -38,6 +38,7 @@ data class AvioDexUiState(
     val modelPhotoPaths: Map<String, String> = emptyMap(),
     val stationLat: Double = 40.4168,
     val stationLon: Double = -3.7038,
+    val stationConfigured: Boolean = false,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
     val watchlistModels: Set<String> = emptySet()
 )
@@ -108,6 +109,14 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             }
             saveCoverageLocked()
             saveToDiskLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun dismissStationSetupWithDefault() {
+        synchronized(lock) {
+            stationCustom = true
+            saveStationLocked()
             emitStateLocked()
         }
     }
@@ -464,6 +473,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             modelPhotoPaths = modelPhotos,
             stationLat = stationLat,
             stationLon = stationLon,
+            stationConfigured = stationCustom,
             coverageSectorsKm = coverageSectors.toList(),
             watchlistModels = watchlistModels.toSet()
         )
