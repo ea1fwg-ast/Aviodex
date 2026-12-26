@@ -1,6 +1,6 @@
 # AvioDex — Receptor ADS-B (1090 MHz) para Heltec WiFi LoRa 32 V3 + App Android
 
-Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.4.1** (`aviodex_android/`) con mapa vectorial offline, radar polar, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
+Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.5.0** (`aviodex_android/`) con mapa vectorial offline, radar polar, Pokédex de aviones 2026, medallas, rankings y exportación de cartas coleccionables.
 
 > El firmware original para LilyGO T-Echo / T3-S3 (`firmware/`, `techo/`, `main/`, `models/`) y las herramientas de prueba (`host/`) se mantienen intactos del repositorio original.
 
@@ -40,7 +40,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
-## 2. App Android AvioDex v2.4.1 (`aviodex_android/`)
+## 2. App Android AvioDex v2.5.0 (`aviodex_android/`)
 
 - **Radar táctico (Mapa offline + Polar):**
   - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
@@ -55,10 +55,15 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 - **Privacidad y seguridad (OWASP MASVS):**
   - `BLUETOOTH_SCAN` con `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, lista blanca HTTPS (`api.planespotters.net`, `hexdb.io`) y **puerta de red de un solo uso al arrancar** (`NetworkGate` descarga metadatos/fotos pendientes al abrir la app y cierra el acceso a red en `LOCKED_OFFLINE`).
 
-### Compilación de la APK
+### Compilación de la APK y actualizaciones seguras (GitHub Releases + Obtainium)
 
 - **Android Studio / Gradle:** abre `aviodex_android/` y ejecuta `gradle assembleDebug` o `gradle assembleRelease` (la firma Release lee opcionalmente un archivo local `keystore.properties` excluido de Git en `.gitignore`).
-- **GitHub Actions:** el workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) compila automáticamente los APKs al hacer push en `aviodex_android/**`.
+- **GitHub Actions (CI y Releases automáticas):**
+  - El workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) compila Debug y Release en cada push en `aviodex_android/**`.
+  - El workflow [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) publica una GitHub Release con `AvioDex-vX.Y.Z-release.apk` y `SHA256SUMS.txt` al subir un tag `v*.*.*`. Si configuras los 4 secretos opcionales del repositorio (`AVIODEX_KEYSTORE_BASE64`, `AVIODEX_STORE_PASSWORD`, `AVIODEX_KEY_ALIAS`, `AVIODEX_KEY_PASSWORD`), firma el APK automáticamente con la misma clave para actualizar encima sin perder datos.
+- **Actualización en el móvil (máxima seguridad, sin `REQUEST_INSTALL_PACKAGES`):**
+  - Al arrancar la app, `NetworkGate` comprueba una sola vez por HTTPS la última versión en `api.github.com/repos/ea1fwg-ast/Aviodex/releases/latest` antes de bloquear la red en `🔒 Offline`, y muestra un aviso si hay actualización.
+  - Puedes actualizar cómodamente con **Obtainium** añadiendo `https://github.com/ea1fwg-ast/Aviodex` o descargando el APK + verificando su `SHA256SUMS.txt` directamente desde GitHub Releases.
 
 ---
 
