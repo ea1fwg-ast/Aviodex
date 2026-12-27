@@ -19,9 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -84,6 +82,13 @@ fun AvioDexScreen(
     onRequestGpsStation: () -> Unit = {},
     onDismissStationSetup: () -> Unit = {},
     onCycleLiveTimeout: () -> Unit = {},
+    onSetLiveTimeout: (Int) -> Unit = {},
+    onSetDefaultMapMode: (Boolean) -> Unit = {},
+    onSetDefaultShowRoutes: (Boolean) -> Unit = {},
+    onSetDefaultShowCoverage: (Boolean) -> Unit = {},
+    onSetDefaultLabelMode: (RadarLabelMode) -> Unit = {},
+    onSetDefaultPolarRangeKm: (Int) -> Unit = {},
+    onSelectUnitSystem: (UnitSystem) -> Unit = {},
     onPruneStaleLive: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
@@ -96,6 +101,7 @@ fun AvioDexScreen(
 ) {
     val lang = LocalAppLang.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
     var pokedexSubMode by remember { mutableIntStateOf(0) } // 0 = Modelos, 1 = Aviones
     var searchQuery by remember { mutableStateOf("") }
     var inspectedIcao by remember { mutableStateOf<String?>(null) }
@@ -131,6 +137,29 @@ fun AvioDexScreen(
         }
     }
 
+    if (showSettings) {
+        SettingsScreen(
+            state = state,
+            networkStatus = networkStatus,
+            gpsLocating = gpsLocating,
+            onBack = { showSettings = false },
+            onSelectLanguage = onSelectLanguage,
+            onToggleLiveNetwork = onToggleLiveNetwork,
+            onManualSync = onManualSync,
+            onSelectUnitSystem = onSelectUnitSystem,
+            onSetDefaultMapMode = onSetDefaultMapMode,
+            onSetDefaultShowRoutes = onSetDefaultShowRoutes,
+            onSetDefaultShowCoverage = onSetDefaultShowCoverage,
+            onSetDefaultLabelMode = onSetDefaultLabelMode,
+            onSetDefaultPolarRangeKm = onSetDefaultPolarRangeKm,
+            onUpdateStation = onUpdateStation,
+            onRequestGpsStation = onRequestGpsStation,
+            onResetCoverage = onResetCoverage,
+            onSetLiveTimeout = onSetLiveTimeout
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -138,9 +167,8 @@ fun AvioDexScreen(
                     Column {
                         Text("AvioDex ADS-B", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val bat = state.batteryPct?.let { " · Bat $it%" } ?: ""
-                        val modelsCount = state.caughtModelTypes.size
                         Text(
-                            "${statusLabel(state.connectionState, lang)}$bat · ${state.pokedex.size} ${s("av", "ac")} · $modelsCount mod",
+                            "${statusLabel(state.connectionState, lang)}$bat",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -148,72 +176,11 @@ fun AvioDexScreen(
                     }
                 },
                 actions = {
-                    Surface(
-                        color = Color(0xFF162235),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, Color(0xFF334155)),
-                        modifier = Modifier
-                            .padding(end = 6.dp)
-                            .clickable { onToggleLanguage() }
-                    ) {
-                        Text(
-                            text = state.language.shortLabel,
-                            color = Color(0xFFE2E8F0),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = s("Ajustes", "Settings")
                         )
-                    }
-                    val isSyncing = networkStatus.phase == SyncPhase.SYNCING
-                    val liveMode = state.liveNetworkEnabled
-                    Surface(
-                        color = when {
-                            isSyncing || liveMode -> Color(0x3338BDF8)
-                            else -> Color(0x2234D399)
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.clickable { onToggleLiveNetwork() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    isSyncing -> Icons.Default.Sync
-                                    liveMode -> Icons.Default.Public
-                                    else -> Icons.Default.Lock
-                                },
-                                contentDescription = if (liveMode) s("Cambiar a Offline", "Switch to Offline") else s("Cambiar a En vivo", "Switch to Live"),
-                                tint = if (isSyncing || liveMode) Color(0xFF38BDF8) else Color(0xFF34D399),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = when (val dl = networkStatus.updateDownloadState) {
-                                    is UpdateDownloadState.Downloading ->
-                                        if (dl.progressPct >= 0) "OTA ${dl.progressPct}%" else "OTA..."
-                                    is UpdateDownloadState.Verifying -> s("Verificando", "Verifying")
-                                    else -> when {
-                                        isSyncing && networkStatus.activeLiveLabel.isNotEmpty() ->
-                                            networkStatus.activeLiveLabel.take(8)
-                                        isSyncing ->
-                                            "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
-                                        liveMode -> s("En vivo", "Live")
-                                        else -> "Offline"
-                                    }
-                                },
-                                color = if (isSyncing || liveMode) Color(0xFF38BDF8) else Color(0xFF34D399),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    IconButton(
-                        enabled = !isSyncing,
-                        onClick = onManualSync
-                    ) {
-                        Icon(Icons.Default.Sync, contentDescription = s("Sincronizar 1 vez", "One-shot sync"))
                     }
                 }
             )
@@ -431,6 +398,11 @@ fun AvioDexScreen(
                     coverageSectorsKm = state.coverageSectorsKm,
                     watchlistModels = state.watchlistModels,
                     modelPhotoPaths = state.modelPhotoPaths,
+                    defaultMapMode = state.defaultMapMode,
+                    defaultShowRoutes = state.defaultShowRoutes,
+                    defaultShowCoverage = state.defaultShowCoverage,
+                    defaultLabelMode = state.defaultLabelMode,
+                    defaultPolarRangeKm = state.defaultPolarRangeKm,
                     onOpenAircraft = { inspectedIcao = it.icao }
                 )
                 1 -> {
@@ -709,7 +681,8 @@ private fun AircraftCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                val altText = record.lastAltFt?.let { "${it} ft" } ?: "Alt —"
+                val units = LocalUnitSystem.current
+                val altText = record.lastAltFt?.let { formatAltitude(it, units) } ?: "Alt —"
                 val vrArrow = record.verticalRateFpm?.let { vr ->
                     when {
                         vr >= 200 -> " ▲"
@@ -717,7 +690,7 @@ private fun AircraftCard(
                         else -> ""
                     }
                 } ?: ""
-                val velText = record.groundSpeedKt?.let { " · ${it} kt" } ?: ""
+                val velText = record.groundSpeedKt?.let { " · ${formatSpeed(it, units)}" } ?: ""
                 val distText = record.maxDistanceKm?.let { String.format(Locale.US, " · %.0fkm", it) } ?: ""
                 Text(
                     text = "${record.icao} · $altText$vrArrow$velText$distText · ${record.seenCount}x · ${timeFmt.format(Date(record.lastSeenMs))}",

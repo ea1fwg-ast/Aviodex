@@ -359,14 +359,15 @@ private fun ModelDetailSheetContent(
         ) {
             SpecChip(s("Motores", "Engines"), spec.engines, Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))
-            SpecChip(s("Crucero", "Cruise"), if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—", Modifier.weight(1f))
+            val units = LocalUnitSystem.current
+            SpecChip(s("Crucero", "Cruise"), if (spec.cruiseKt > 0) formatSpeed(spec.cruiseKt, units) else "—", Modifier.weight(1f))
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            SpecChip(s("Alcance", "Range"), if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—", Modifier.weight(1f))
+            SpecChip(s("Autonomía", "Flight range"), if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—", Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))
             SpecChip(s("Envergadura", "Wingspan"), spec.wingspanM, Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))

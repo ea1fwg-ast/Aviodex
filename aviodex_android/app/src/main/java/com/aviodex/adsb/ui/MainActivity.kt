@@ -76,7 +76,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by repository.state.collectAsState()
             val netStatus by NetworkGate.status.collectAsState()
-            CompositionLocalProvider(LocalAppLang provides state.language) {
+            CompositionLocalProvider(
+                LocalAppLang provides state.language,
+                LocalUnitSystem provides state.unitSystem
+            ) {
                 MaterialTheme(
                     colorScheme = darkColorScheme(
                         background = androidx.compose.ui.graphics.Color(0xFF000000),
@@ -146,6 +149,13 @@ class MainActivity : ComponentActivity() {
                             }
                             repository.setLiveTimeoutSec(next)
                         },
+                        onSetLiveTimeout = { repository.setLiveTimeoutSec(it) },
+                        onSetDefaultMapMode = { repository.setDefaultMapMode(it) },
+                        onSetDefaultShowRoutes = { repository.setDefaultShowRoutes(it) },
+                        onSetDefaultShowCoverage = { repository.setDefaultShowCoverage(it) },
+                        onSetDefaultLabelMode = { repository.setDefaultLabelMode(it) },
+                        onSetDefaultPolarRangeKm = { repository.setDefaultPolarRangeKm(it) },
+                        onSelectUnitSystem = { repository.setUnitSystem(it) },
                         onPruneStaleLive = { repository.pruneStaleLive() },
                         onToggleWatchlist = { typeCode ->
                             repository.toggleWatchlistModel(typeCode)

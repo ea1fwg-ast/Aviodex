@@ -11,6 +11,9 @@ import com.aviodex.adsb.model.SpotterProgression
 import com.aviodex.adsb.model.SpotterRank
 import com.aviodex.adsb.ui.AppLanguage
 import com.aviodex.adsb.ui.AppLocale
+import com.aviodex.adsb.ui.AppUnits
+import com.aviodex.adsb.ui.RadarLabelMode
+import com.aviodex.adsb.ui.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +50,12 @@ data class AvioDexUiState(
     val liveTimeoutSec: Int = 90,
     val liveNetworkEnabled: Boolean = true,
     val language: AppLanguage = AppLanguage.ES,
+    val defaultMapMode: Boolean = true,
+    val defaultShowRoutes: Boolean = true,
+    val defaultShowCoverage: Boolean = true,
+    val defaultLabelMode: RadarLabelMode = RadarLabelMode.STD,
+    val defaultPolarRangeKm: Int = 100,
+    val unitSystem: UnitSystem = UnitSystem.AVIATION,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
     val watchlistModels: Set<String> = emptySet(),
     val discoveredRoutes: Set<String> = emptySet(),
@@ -93,6 +102,12 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private var liveTimeoutSec = 90
     private var liveNetworkEnabled = true
     private var appLanguage = AppLanguage.fromCode(null)
+    private var defaultMapMode = true
+    private var defaultShowRoutes = true
+    private var defaultShowCoverage = true
+    private var defaultLabelMode = RadarLabelMode.STD
+    private var defaultPolarRangeKm = 100
+    private var unitSystem = UnitSystem.AVIATION
 
     private var notifiedLevel = 1
     private val notifiedBadgeIds = LinkedHashSet<String>()
@@ -217,6 +232,58 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             liveTimeoutSec = seconds.coerceIn(30, 600)
             saveStationLocked()
             pruneStaleLiveLocked(System.currentTimeMillis())
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultMapMode(mapMode: Boolean) {
+        synchronized(lock) {
+            defaultMapMode = mapMode
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultShowRoutes(show: Boolean) {
+        synchronized(lock) {
+            defaultShowRoutes = show
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultShowCoverage(show: Boolean) {
+        synchronized(lock) {
+            defaultShowCoverage = show
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultLabelMode(mode: RadarLabelMode) {
+        synchronized(lock) {
+            defaultLabelMode = mode
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultPolarRangeKm(rangeKm: Int) {
+        synchronized(lock) {
+            defaultPolarRangeKm = when (rangeKm) {
+                25, 50, 100, 200 -> rangeKm
+                else -> 100
+            }
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setUnitSystem(units: UnitSystem) {
+        synchronized(lock) {
+            unitSystem = units
+            AppUnits.current = units
+            saveStationLocked()
             emitStateLocked()
         }
     }
@@ -666,6 +733,12 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             liveTimeoutSec = liveTimeoutSec,
             liveNetworkEnabled = liveNetworkEnabled,
             language = appLanguage,
+            defaultMapMode = defaultMapMode,
+            defaultShowRoutes = defaultShowRoutes,
+            defaultShowCoverage = defaultShowCoverage,
+            defaultLabelMode = defaultLabelMode,
+            defaultPolarRangeKm = defaultPolarRangeKm,
+            unitSystem = unitSystem,
             coverageSectorsKm = coverageSectors.toList(),
             watchlistModels = watchlistModels.toSet(),
             discoveredRoutes = routeCounts.keys.toSet(),
@@ -838,8 +911,19 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             liveNetworkEnabled = o.optBoolean("liveNetworkEnabled", true)
             appLanguage = AppLanguage.fromCode(if (o.has("lang")) o.optString("lang", "") else null)
             AppLocale.current = appLanguage
+            defaultMapMode = o.optBoolean("defaultMapMode", true)
+            defaultShowRoutes = o.optBoolean("defaultShowRoutes", true)
+            defaultShowCoverage = o.optBoolean("defaultShowCoverage", true)
+            defaultLabelMode = RadarLabelMode.fromCode(o.optString("defaultLabelMode", "std"))
+            defaultPolarRangeKm = when (o.optInt("defaultPolarRangeKm", 100)) {
+                25, 50, 100, 200 -> o.optInt("defaultPolarRangeKm", 100)
+                else -> 100
+            }
+            unitSystem = UnitSystem.fromCode(o.optString("units", "aviation"))
+            AppUnits.current = unitSystem
         } catch (_: Exception) {
             AppLocale.current = appLanguage
+            AppUnits.current = unitSystem
         }
     }
 
@@ -852,6 +936,12 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 put("liveTimeoutSec", liveTimeoutSec)
                 put("liveNetworkEnabled", liveNetworkEnabled)
                 put("lang", appLanguage.code)
+                put("defaultMapMode", defaultMapMode)
+                put("defaultShowRoutes", defaultShowRoutes)
+                put("defaultShowCoverage", defaultShowCoverage)
+                put("defaultLabelMode", defaultLabelMode.code)
+                put("defaultPolarRangeKm", defaultPolarRangeKm)
+                put("units", unitSystem.code)
             }
             val tmp = File(appContext.filesDir, "station.json.tmp")
             tmp.writeText(o.toString(), Charsets.UTF_8)

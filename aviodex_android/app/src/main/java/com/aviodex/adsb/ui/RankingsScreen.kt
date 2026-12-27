@@ -94,9 +94,9 @@ fun RankingsScreen(
     onSelectAircraft: (AircraftRecord) -> Unit
 ) {
     val lang = LocalAppLang.current
+    val units = LocalUnitSystem.current
     var subTab by remember { mutableIntStateOf(0) } // 0 = Perfil y Medallas, 1 = Hall of Fame y Top 5
     var category by remember { mutableStateOf(RankingCategory.DISTANCE) }
-    var showStationDialog by remember { mutableStateOf(false) }
 
     val profile = remember(
         state.pokedex,
@@ -166,63 +166,6 @@ fun RankingsScreen(
                 onSelectLanguage = onSelectLanguage
             )
         } else {
-        // Station coordinates + antenna coverage card
-        val activeSectors = state.coverageSectorsKm.count { it > 0.0 }
-        val maxSectorKm = state.coverageSectorsKm.maxOrNull() ?: 0.0
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF132238)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            s("Mi estación (para distancias)", "My station (for distances)"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFCBD5E1)
-                        )
-                        Text(
-                            String.format(Locale.US, "%.4f, %.4f", state.stationLat, state.stationLon),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7DD3FC)
-                        )
-                    }
-                    OutlinedButton(onClick = { showStationDialog = true }) {
-                        Text(s("Cambiar", "Change"))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = String.format(
-                            Locale.US,
-                            tr("Cobertura antena: %.1f km · %d/36 sectores", "Antenna coverage: %.1f km · %d/36 sectors", lang),
-                            maxSectorKm,
-                            activeSectors
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF22D3EE)
-                    )
-                    TextButton(onClick = onResetCoverage) {
-                        Text(s("Reiniciar cobertura", "Reset coverage"))
-                    }
-                }
-            }
-        }
-
         Text(
             s("Hall de la Fama", "Hall of Fame"),
             style = MaterialTheme.typography.titleMedium,
@@ -242,7 +185,7 @@ fun RankingsScreen(
             )
             RecordHighlightCard(
                 title = s("Más alto", "Highest"),
-                value = highest?.maxAltFt?.let { "${it} ft" } ?: "—",
+                value = highest?.maxAltFt?.let { formatAltitude(it, units) } ?: "—",
                 record = highest,
                 modelPhotoPaths = state.modelPhotoPaths,
                 accent = Color(0xFFA78BFA),
@@ -253,7 +196,7 @@ fun RankingsScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RecordHighlightCard(
                 title = s("Más bajo", "Lowest"),
-                value = lowest?.minAltFt?.let { "${it} ft" } ?: "—",
+                value = lowest?.minAltFt?.let { formatAltitude(it, units) } ?: "—",
                 record = lowest,
                 modelPhotoPaths = state.modelPhotoPaths,
                 accent = Color(0xFF34D399),
@@ -262,7 +205,7 @@ fun RankingsScreen(
             )
             RecordHighlightCard(
                 title = s("Más rápido", "Fastest"),
-                value = fastest?.maxSpeedKt?.let { "${it} kt" } ?: "—",
+                value = fastest?.maxSpeedKt?.let { formatSpeed(it, units) } ?: "—",
                 record = fastest,
                 modelPhotoPaths = state.modelPhotoPaths,
                 accent = Color(0xFFF59E0B),
@@ -339,7 +282,7 @@ fun RankingsScreen(
                     RankAircraftRow(
                         rank = idx + 1,
                         record = ac,
-                        metric = "${ac.maxAltFt ?: 0} ft",
+                        metric = formatAltitude(ac.maxAltFt ?: 0, units),
                         modelPhotoPaths = state.modelPhotoPaths,
                         onClick = { onSelectAircraft(ac) }
                     )
@@ -354,7 +297,7 @@ fun RankingsScreen(
                     RankAircraftRow(
                         rank = idx + 1,
                         record = ac,
-                        metric = "${ac.maxSpeedKt ?: 0} kt",
+                        metric = formatSpeed(ac.maxSpeedKt ?: 0, units),
                         modelPhotoPaths = state.modelPhotoPaths,
                         onClick = { onSelectAircraft(ac) }
                     )
@@ -414,23 +357,6 @@ fun RankingsScreen(
         }
         }
         Spacer(modifier = Modifier.height(16.dp))
-    }
-
-    if (showStationDialog) {
-        StationEditDialog(
-            initialLat = state.stationLat,
-            initialLon = state.stationLon,
-            gpsLocating = gpsLocating,
-            onRequestGps = {
-                showStationDialog = false
-                onRequestGpsStation()
-            },
-            onDismiss = { showStationDialog = false },
-            onSave = { lat, lon ->
-                onUpdateStation(lat, lon)
-                showStationDialog = false
-            }
-        )
     }
 }
 
@@ -669,7 +595,7 @@ fun StationSetupDialog(
 }
 
 @Composable
-private fun StationEditDialog(
+internal fun StationEditDialog(
     initialLat: Double,
     initialLon: Double,
     gpsLocating: Boolean,
@@ -830,38 +756,6 @@ private fun SpotterProfileSection(
                     text = s("$modelsCaught/$totalModels mod · $aircraftCaught av", "$modelsCaught/$totalModels mod · $aircraftCaught ac"),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF34D399)
-                )
-            }
-        }
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF132238)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = s("Idioma / Language", "Language / Idioma"),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFCBD5E1)
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = language == AppLanguage.ES,
-                    onClick = { onSelectLanguage(AppLanguage.ES) },
-                    label = { Text("ES · Español") }
-                )
-                FilterChip(
-                    selected = language == AppLanguage.EN,
-                    onClick = { onSelectLanguage(AppLanguage.EN) },
-                    label = { Text("EN · English") }
                 )
             }
         }

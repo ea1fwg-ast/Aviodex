@@ -75,20 +75,6 @@ import kotlin.math.pow
 import kotlin.math.sinh
 import kotlin.math.tan
 
-private enum class RadarLabelMode(val labelEs: String, val labelEn: String) {
-    STD("Etq: Std", "Lbl: Std"),
-    FULL("Etq: Full", "Lbl: Full"),
-    MIN("Etq: Min", "Lbl: Min");
-
-    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelEs
-
-    fun next(): RadarLabelMode = when (this) {
-        STD -> FULL
-        FULL -> MIN
-        MIN -> STD
-    }
-}
-
 @Composable
 fun RadarScreen(
     liveFeed: List<AircraftRecord>,
@@ -97,12 +83,18 @@ fun RadarScreen(
     coverageSectorsKm: List<Double> = List(36) { 0.0 },
     watchlistModels: Set<String> = emptySet(),
     modelPhotoPaths: Map<String, String> = emptyMap(),
+    defaultMapMode: Boolean = true,
+    defaultShowRoutes: Boolean = true,
+    defaultShowCoverage: Boolean = true,
+    defaultLabelMode: RadarLabelMode = RadarLabelMode.STD,
+    defaultPolarRangeKm: Int = 100,
     onOpenAircraft: (AircraftRecord) -> Unit = {}
 ) {
-    var mapMode by remember { mutableStateOf(true) }
-    var showRoutes by remember { mutableStateOf(true) }
-    var showCoverage by remember { mutableStateOf(true) }
-    var labelMode by remember { mutableStateOf(RadarLabelMode.STD) }
+    val units = LocalUnitSystem.current
+    var mapMode by remember(defaultMapMode) { mutableStateOf(defaultMapMode) }
+    var showRoutes by remember(defaultShowRoutes) { mutableStateOf(defaultShowRoutes) }
+    var showCoverage by remember(defaultShowCoverage) { mutableStateOf(defaultShowCoverage) }
+    var labelMode by remember(defaultLabelMode) { mutableStateOf(defaultLabelMode) }
     var selectedIcao by remember { mutableStateOf<String?>(null) }
 
     val positioned = remember(liveFeed) {
@@ -142,7 +134,7 @@ fun RadarScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     val emgTitle = emergencyAircraft.callsign.ifEmpty { emergencyAircraft.icao }
-                    val altStr = emergencyAircraft.lastAltFt?.let { " · $it ft" } ?: ""
+                    val altStr = emergencyAircraft.lastAltFt?.let { " · ${formatAltitude(it, units)}" } ?: ""
                     Text(
                         text = "${s("EMERGENCIA", "EMERGENCY")} ${emergencyAircraft.emergencyCode} · $emgTitle$altStr",
                         color = Color.White,
@@ -220,6 +212,7 @@ fun RadarScreen(
                     showRoutes = showRoutes,
                     showCoverage = showCoverage,
                     labelMode = labelMode,
+                    defaultPolarRangeKm = defaultPolarRangeKm,
                     onSelectIcao = { selectedIcao = it }
                 )
             }
@@ -304,8 +297,8 @@ fun RadarScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
-                        val altStr = selected.lastAltFt?.let { "${it} ft" } ?: "Alt —"
-                        val gsStr = selected.groundSpeedKt?.let { "${it} kt" } ?: "GS —"
+                        val altStr = selected.lastAltFt?.let { formatAltitude(it, units) } ?: "Alt —"
+                        val gsStr = selected.groundSpeedKt?.let { formatSpeed(it, units) } ?: "GS —"
                         val trkStr = selected.trackDeg?.let { "${it}°" } ?: s("Rumbo —", "Hdg —")
                         val vrStr = selected.verticalRateFpm?.let { vr ->
                             when {
@@ -697,10 +690,11 @@ private fun PolarRadarView(
     showRoutes: Boolean,
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
+    defaultPolarRangeKm: Int = 100,
     onSelectIcao: (String) -> Unit
 ) {
     val rangesKm = listOf(25, 50, 100, 200)
-    var rangeKm by remember { mutableIntStateOf(100) }
+    var rangeKm by remember(defaultPolarRangeKm) { mutableIntStateOf(defaultPolarRangeKm) }
 
     val centerLat = stationLat
     val centerLon = stationLon
@@ -975,14 +969,14 @@ private fun formatRadarLabel(
         RadarLabelMode.MIN -> "$prefix$base"
         RadarLabelMode.STD -> buildString {
             append(prefix).append(base)
-            ac.lastAltFt?.let { append(" FL${it / 100}") }
+            ac.lastAltFt?.let { append(" ${formatRadarAlt(it)}") }
             if (vrArrow.isNotEmpty()) append(vrArrow)
         }
         RadarLabelMode.FULL -> buildString {
             append(prefix).append(base)
             if (ac.typeCode.isNotEmpty()) append(" [${ac.typeCode}]")
-            ac.lastAltFt?.let { append(" FL${it / 100}") }
-            ac.groundSpeedKt?.let { append(" ${it}kt") }
+            ac.lastAltFt?.let { append(" ${formatRadarAlt(it)}") }
+            ac.groundSpeedKt?.let { append(" ${formatSpeed(it).replace(" ", "")}") }
             ac.verticalRateFpm?.let { vr ->
                 if (kotlin.math.abs(vr) >= 200) {
                     append(if (vr > 0) " ▲+${vr}" else " ▼$vr")

@@ -84,8 +84,9 @@ object CollectorCardExporter {
             )
         } else null
 
-        val altVal = record.maxAltFt?.let { "$it ft" } ?: record.lastAltFt?.let { "$it ft" } ?: "—"
-        val spdVal = record.maxSpeedKt?.let { "$it kt" } ?: record.groundSpeedKt?.let { "$it kt" } ?: "—"
+        val units = AppUnits.current
+        val altVal = record.maxAltFt?.let { formatAltitude(it, units) } ?: record.lastAltFt?.let { formatAltitude(it, units) } ?: "—"
+        val spdVal = record.maxSpeedKt?.let { formatSpeed(it, units) } ?: record.groundSpeedKt?.let { formatSpeed(it, units) } ?: "—"
         val distVal = record.maxDistanceKm?.let { String.format(Locale.US, "%.1f km", it) } ?: "—"
         val seenVal = "${record.seenCount}x"
 
@@ -108,7 +109,7 @@ object CollectorCardExporter {
             routeInfo = routeInfo,
             m1Label = tr("ALTITUD MÁX", "MAX ALTITUDE", lang), m1Val = altVal,
             m2Label = tr("VELOCIDAD MÁX", "MAX SPEED", lang), m2Val = spdVal,
-            m3Label = tr("ALCANCE", "RANGE", lang), m3Val = distVal,
+            m3Label = tr("ESCUCHADO A", "HEARD AT", lang), m3Val = distVal,
             m4Label = tr("AVISTAMIENTOS", "SIGHTINGS", lang), m4Val = seenVal,
             emergencyTag = emgTag,
             spotterRankTitle = spotterRankTitle,
@@ -136,8 +137,8 @@ object CollectorCardExporter {
             title = spec.name,
             subtitle = "${spec.manufacturer} · ${tr("Código", "Code", lang)} ${spec.typeCode}",
             metaLine = "${tr("Motores", "Engines", lang)}: ${spec.engines}",
-            m1Label = tr("CRUCERO", "CRUISE", lang), m1Val = if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—",
-            m2Label = tr("ALCANCE", "RANGE", lang), m2Val = if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—",
+            m1Label = tr("CRUCERO", "CRUISE", lang), m1Val = if (spec.cruiseKt > 0) formatSpeed(spec.cruiseKt) else "—",
+            m2Label = tr("AUTONOMÍA", "FLIGHT RANGE", lang), m2Val = if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—",
             m3Label = tr("ENVERGADURA", "WINGSPAN", lang), m3Val = spec.wingspanM,
             m4Label = tr("CAPTURADOS", "CAUGHT", lang), m4Val = "${caughtCount}x",
             routeInfo = null,

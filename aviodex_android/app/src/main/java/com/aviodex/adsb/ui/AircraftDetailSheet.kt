@@ -351,27 +351,22 @@ fun AircraftDetailSheet(
                 )
             }
 
+            val units = LocalUnitSystem.current
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
-                SpecChip(s("Altitud", "Altitude"), record.lastAltFt?.let { "$it ft" } ?: "—", Modifier.weight(1f))
+                SpecChip(s("Altitud", "Altitude"), record.lastAltFt?.let { formatAltitude(it, units) } ?: "—", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip(s("Velocidad", "Speed"), record.groundSpeedKt?.let { "$it kt" } ?: "—", Modifier.weight(1f))
+                SpecChip(s("Velocidad", "Speed"), record.groundSpeedKt?.let { formatSpeed(it, units) } ?: "—", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
                 SpecChip(s("Rumbo", "Heading"), record.trackDeg?.let { "$it°" } ?: "—", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
-                val vrStr = record.verticalRateFpm?.let { vr ->
-                    when {
-                        vr > 0 -> "▲ +$vr fpm"
-                        vr < 0 -> "▼ $vr fpm"
-                        else -> "0 fpm"
-                    }
-                } ?: "—"
+                val vrStr = record.verticalRateFpm?.let { formatVerticalRate(it, units) } ?: "—"
                 val distStr = record.maxDistanceKm?.let { String.format(Locale.US, "%.1f km", it) } ?: "—"
                 SpecChip(s("Ascenso/Desc", "Climb/Desc"), vrStr, Modifier.weight(1.2f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip(s("Alcance máx", "Max range"), distStr, Modifier.weight(1f))
+                SpecChip(s("Escuchado a", "Heard at"), distStr, Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
                 SpecChip(s("Avistado", "Sightings"), "${record.seenCount}x", Modifier.weight(0.9f))
             }
@@ -386,7 +381,7 @@ fun AircraftDetailSheet(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     SpecChip(s("Motores", "Engines"), spec.engines, Modifier.weight(1.4f))
                     Spacer(modifier = Modifier.width(8.dp))
-                    SpecChip(s("Alcance", "Range"), "${spec.rangeKm} km", Modifier.weight(1f))
+                    SpecChip(s("Autonomía", "Flight range"), "${spec.rangeKm} km", Modifier.weight(1f))
                     Spacer(modifier = Modifier.width(8.dp))
                     SpecChip(s("Envergadura", "Wingspan"), spec.wingspanM, Modifier.weight(1f))
                 }
