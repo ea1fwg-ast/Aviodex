@@ -366,6 +366,16 @@ class AvioDexBleService : Service() {
                 repository.checkAndConsumeProgressionNotification()?.let { (rank, badges) ->
                     NotificationHelper.notifyProgressionUnlocked(this, rank, badges)
                 }
+            } else if (event is BleEvent.SyncEnd && repository.state.value.liveNetworkEnabled) {
+                serviceScope.launch {
+                    NetworkGate.runOneShotSync(
+                        applicationContext,
+                        repository,
+                        maxItems = 25,
+                        clearBackoff = false,
+                        userInitiated = false
+                    )
+                }
             }
         }
     }

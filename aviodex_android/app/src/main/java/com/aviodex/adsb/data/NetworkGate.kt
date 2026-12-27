@@ -119,11 +119,9 @@ object NetworkGate {
         val rec = repository.getRecord(icao) ?: return
         val now = System.currentTimeMillis()
 
-        // 1. Fast Route Lane: resolve route immediately in ~200 ms without waiting for photos/history
+        // 1. Fast Route Lane: resolve callsign (by ICAO if empty) + route immediately without waiting for photos/history
         val routeKey = "$icao:${rec.callsign}"
-        val needsRoute = rec.callsign.isNotEmpty() &&
-            !rec.hasCurrentRoute &&
-            !isInCooldown(negativeRouteBackoff, routeKey, now)
+        val needsRoute = !rec.hasCurrentRoute && !isInCooldown(negativeRouteBackoff, routeKey, now)
         if (needsRoute && queuedRoutes.add(routeKey)) {
             workerScope.launch {
                 livePendingCount.incrementAndGet()
@@ -131,11 +129,11 @@ object NetworkGate {
                     routeSemaphore.withPermit {
                         if (!_status.value.liveModeEnabled || otaExclusive.get()) return@withPermit
                         val latest = repository.getRecord(icao) ?: return@withPermit
-                        val cs = latest.callsign
-                        if (cs.isEmpty() || latest.hasCurrentRoute) return@withPermit
-                        acquireLease(cs)
+                        if (latest.hasCurrentRoute) return@withPermit
+                        val label = latest.callsign.ifEmpty { latest.icao }
+                        acquireLease(label)
                         try {
-                            resolveRouteInternal(appCtx, repository, icao, cs)
+                            resolveRouteInternal(appCtx, repository, icao, latest.callsign)
                         } finally {
                             releaseLease()
                         }
@@ -213,8 +211,8 @@ object NetworkGate {
                 activeLiveLabel = ""
             )
 
-            // Pass 1: Fast Routes First (up to 2 concurrent, applied immediately as each finishes)
-            val routeTargets = pending.filter { it.callsign.isNotEmpty() && !it.hasCurrentRoute }
+            // Pass 1: Fast Routes First (up to 2 concurrent, including live aircraft still missing RF callsign)
+            val routeTargets = pending.filter { !it.hasCurrentRoute && (it.callsign.isNotEmpty() || repository.isLive(it.icao)) }
             if (routeTargets.isNotEmpty()) {
                 coroutineScope {
                     routeTargets.map { rec ->
@@ -224,7 +222,8 @@ object NetworkGate {
                             routeSemaphore.withPermit {
                                 if (abortEnrichment.get() || otaExclusive.get()) return@withPermit
                                 if (!userInitiated && !_status.value.liveModeEnabled) return@withPermit
-                                resolveRouteInternal(appCtx, repository, rec.icao, rec.callsign)
+                                val latest = repository.getRecord(rec.icao) ?: rec
+                                resolveRouteInternal(appCtx, repository, latest.icao, latest.callsign)
                             }
                         }
                     }.awaitAll()
@@ -279,8 +278,7 @@ object NetworkGate {
             val fresh = repository.getRecord(record.icao) ?: record
             coroutineScope {
                 val routeDeferred = async {
-                    if (fresh.callsign.isEmpty()) false
-                    else routeSemaphore.withPermit {
+                    routeSemaphore.withPermit {
                         resolveRouteInternal(appCtx, repository, fresh.icao, fresh.callsign, force = true)
                     }
                 }
@@ -303,17 +301,30 @@ object NetworkGate {
         appContext: Context,
         repository: AvioDexRepository,
         icao: String,
-        callsign: String,
+        initialCallsign: String,
         force: Boolean = false
     ): Boolean {
-        val routeKey = "$icao:$callsign"
+        val routeKey = "$icao:$initialCallsign"
         val now = System.currentTimeMillis()
         if (!force && isInCooldown(negativeRouteBackoff, routeKey, now)) return false
         if (!AircraftEnricher.tryBeginRoute(routeKey)) return false
         return try {
-            val route = AircraftEnricher.fetchRoute(callsign)
+            var resolvedCallsign = initialCallsign.trim().uppercase()
+            if (resolvedCallsign.isEmpty()) {
+                val live = AircraftEnricher.fetchLiveCallsignByHex(icao)
+                if (live != null) {
+                    resolvedCallsign = live.callsign
+                    repository.updateLiveCallsign(icao, live.callsign, live.registration, live.typeCode)
+                }
+            }
+            if (resolvedCallsign.isEmpty()) {
+                negativeRouteBackoff[routeKey] = now
+                return false
+            }
+            val route = AircraftEnricher.fetchRoute(resolvedCallsign)
             if (route != null) {
                 negativeRouteBackoff.remove(routeKey)
+                negativeRouteBackoff.remove("$icao:$resolvedCallsign")
                 repository.applyEnrichment(icao, null, null, route)
                 repository.checkAndConsumeProgressionNotification()?.let { (rank, badges) ->
                     NotificationHelper.notifyProgressionUnlocked(appContext, rank, badges)

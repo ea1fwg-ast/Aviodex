@@ -50,6 +50,12 @@ private data class AirportInfo(
     val name: String
 )
 
+data class LiveHexIdentity(
+    val callsign: String,
+    val registration: String = "",
+    val typeCode: String = ""
+)
+
 object AircraftEnricher {
     private val ALLOWED_HOSTS = setOf(
         "api.planespotters.net",
@@ -58,6 +64,8 @@ object AircraftEnricher {
         "img.planespotters.net",
         "hexdb.io",
         "api.adsbdb.com",
+        "api.adsb.lol",
+        "api.airplanes.live",
         "airport-data.com",
         "www.airport-data.com",
         "image.airport-data.com"
@@ -291,6 +299,38 @@ object AircraftEnricher {
         }
     }
 
+    suspend fun fetchLiveCallsignByHex(icao: String): LiveHexIdentity? {
+        if (!ICAO_REGEX.matches(icao)) return null
+        val lower = icao.lowercase(Locale.ROOT)
+        val fromLol = parseLiveHexJson(
+            httpsGetText("https://api.adsb.lol/v2/hex/$lower", connectTimeoutMs = 4000, readTimeoutMs = 4500)
+        )
+        if (fromLol != null) return fromLol
+        return parseLiveHexJson(
+            httpsGetText("https://api.airplanes.live/v2/hex/$lower", connectTimeoutMs = 4000, readTimeoutMs = 4500)
+        )
+    }
+
+    private fun parseLiveHexJson(jsonText: String?): LiveHexIdentity? {
+        if (jsonText.isNullOrBlank()) return null
+        return try {
+            val root = JSONObject(jsonText)
+            val arr = root.optJSONArray("ac") ?: return null
+            if (arr.length() == 0) return null
+            val ac = arr.getJSONObject(0)
+            val rawFlight = optCleanString(ac, "flight", 12).uppercase(Locale.ROOT).replace(" ", "")
+            if (!CALLSIGN_ROUTE_REGEX.matches(rawFlight)) return null
+            val letters = rawFlight.count { it in 'A'..'Z' }
+            val digits = rawFlight.count { it in '0'..'9' }
+            if (letters < 2 || (letters < 3 && digits == 0)) return null
+            val reg = optCleanString(ac, "r", 12).uppercase(Locale.ROOT)
+            val tCode = optCleanString(ac, "t", 8).uppercase(Locale.ROOT)
+            LiveHexIdentity(callsign = rawFlight, registration = reg, typeCode = tCode)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun fetchRoute(callsign: String): FlightRouteMeta? {
         val clean = callsign.trim().uppercase(Locale.ROOT).replace(" ", "")
         if (!CALLSIGN_ROUTE_REGEX.matches(clean)) return null
@@ -313,17 +353,17 @@ object AircraftEnricher {
             val dest = fr.optJSONObject("destination") ?: return null
             val airline = fr.optJSONObject("airline")
 
-            val oIata = sanitizeText(origin.optString("iata_code", ""), 4).uppercase(Locale.ROOT)
-            val oIcao = sanitizeText(origin.optString("icao_code", ""), 4).uppercase(Locale.ROOT)
-            val oCity = sanitizeText(origin.optString("municipality", ""), 32)
-            val oName = sanitizeText(origin.optString("name", ""), 64)
+            val oIata = optCleanString(origin, "iata_code", 4).uppercase(Locale.ROOT)
+            val oIcao = optCleanString(origin, "icao_code", 4).uppercase(Locale.ROOT)
+            val oCity = optCleanString(origin, "municipality", 32)
+            val oName = optCleanString(origin, "name", 64)
 
-            val dIata = sanitizeText(dest.optString("iata_code", ""), 4).uppercase(Locale.ROOT)
-            val dIcao = sanitizeText(dest.optString("icao_code", ""), 4).uppercase(Locale.ROOT)
-            val dCity = sanitizeText(dest.optString("municipality", ""), 32)
-            val dName = sanitizeText(dest.optString("name", ""), 64)
+            val dIata = optCleanString(dest, "iata_code", 4).uppercase(Locale.ROOT)
+            val dIcao = optCleanString(dest, "icao_code", 4).uppercase(Locale.ROOT)
+            val dCity = optCleanString(dest, "municipality", 32)
+            val dName = optCleanString(dest, "name", 64)
 
-            val opName = sanitizeText(airline?.optString("name", "") ?: "", 48)
+            val opName = if (airline != null) optCleanString(airline, "name", 48) else ""
             if (oIata.isEmpty() || dIata.isEmpty()) return null
             FlightRouteMeta(
                 callsign = callsign,
@@ -533,6 +573,13 @@ object AircraftEnricher {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun optCleanString(obj: JSONObject, key: String, maxLen: Int): String {
+        if (obj.isNull(key)) return ""
+        val raw = obj.optString(key, "")
+        if (raw.equals("null", ignoreCase = true)) return ""
+        return sanitizeText(raw, maxLen)
     }
 
     private fun sanitizeText(raw: String, maxLen: Int): String {

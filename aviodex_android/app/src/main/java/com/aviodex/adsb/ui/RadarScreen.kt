@@ -99,7 +99,6 @@ fun RadarScreen(
 ) {
     var mapMode by remember { mutableStateOf(true) }
     var showRoutes by remember { mutableStateOf(true) }
-    var showTrails by remember { mutableStateOf(true) }
     var showCoverage by remember { mutableStateOf(true) }
     var labelMode by remember { mutableStateOf(RadarLabelMode.STD) }
     var selectedIcao by remember { mutableStateOf<String?>(null) }
@@ -175,11 +174,6 @@ fun RadarScreen(
                 label = { Text("Rutas", maxLines = 1) }
             )
             FilterChip(
-                selected = showTrails,
-                onClick = { showTrails = !showTrails },
-                label = { Text("Estelas", maxLines = 1) }
-            )
-            FilterChip(
                 selected = showCoverage,
                 onClick = { showCoverage = !showCoverage },
                 label = { Text("Cobertura", maxLines = 1) }
@@ -207,7 +201,6 @@ fun RadarScreen(
                     coverageSectorsKm = coverageSectorsKm,
                     watchlistModels = watchlistModels,
                     showRoutes = showRoutes,
-                    showTrails = showTrails,
                     showCoverage = showCoverage,
                     labelMode = labelMode,
                     onSelectIcao = { selectedIcao = it }
@@ -222,7 +215,6 @@ fun RadarScreen(
                     coverageSectorsKm = coverageSectorsKm,
                     watchlistModels = watchlistModels,
                     showRoutes = showRoutes,
-                    showTrails = showTrails,
                     showCoverage = showCoverage,
                     labelMode = labelMode,
                     onSelectIcao = { selectedIcao = it }
@@ -350,7 +342,6 @@ private fun OfflineMapView(
     coverageSectorsKm: List<Double>,
     watchlistModels: Set<String>,
     showRoutes: Boolean,
-    showTrails: Boolean,
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
     onSelectIcao: (String) -> Unit
@@ -558,7 +549,7 @@ private fun OfflineMapView(
                 val isSel = ac.icao == selected?.icao
                 val isWatch = ac.typeCode in watchlistModels
 
-                if (showTrails && ac.trail.size >= 2) {
+                if (ac.trail.size >= 2) {
                     for (i in 1 until ac.trail.size) {
                         val p0 = ac.trail[i - 1]
                         val p1 = ac.trail[i]
@@ -698,7 +689,6 @@ private fun PolarRadarView(
     coverageSectorsKm: List<Double>,
     watchlistModels: Set<String>,
     showRoutes: Boolean,
-    showTrails: Boolean,
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
     onSelectIcao: (String) -> Unit
@@ -846,7 +836,7 @@ private fun PolarRadarView(
                     val isSel = ac.icao == selected?.icao
                     val isWatch = ac.typeCode in watchlistModels
 
-                    if (showTrails && ac.trail.size >= 2) {
+                    if (ac.trail.size >= 2) {
                         for (i in 1 until ac.trail.size) {
                             val p0 = ac.trail[i - 1]
                             val p1 = ac.trail[i]

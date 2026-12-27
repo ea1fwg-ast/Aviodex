@@ -113,6 +113,43 @@ class AvioDexRepository private constructor(private val appContext: Context) {
         }
     }
 
+    fun isLive(icao: String): Boolean {
+        synchronized(lock) {
+            return liveBuffer.any { it.icao == icao }
+        }
+    }
+
+    fun updateLiveCallsign(
+        icao: String,
+        callsign: String,
+        registration: String = "",
+        typeCode: String = ""
+    ) {
+        val cleanCs = callsign.trim().uppercase()
+        if (cleanCs.isEmpty()) return
+        synchronized(lock) {
+            val existing = records[icao] ?: return
+            val resolvedType = existing.typeCode.ifEmpty { typeCode.trim().uppercase() }
+            val spec = AircraftModelCatalog.lookup(resolvedType)
+            val updated = existing.copy(
+                callsign = existing.callsign.ifEmpty { cleanCs },
+                registration = existing.registration.ifEmpty { registration.trim().uppercase() },
+                typeCode = resolvedType,
+                modelName = existing.modelName.ifEmpty { spec?.name ?: "" },
+                manufacturer = existing.manufacturer.ifEmpty { spec?.manufacturer ?: "" }
+            )
+            records[icao] = updated
+            for (i in liveBuffer.indices) {
+                if (liveBuffer[i].icao == icao) {
+                    liveBuffer[i] = updated
+                    break
+                }
+            }
+            saveToDiskLocked()
+            emitStateLocked()
+        }
+    }
+
     fun setConnectionState(newState: BleConnectionState) {
         synchronized(lock) {
             _state.value = _state.value.copy(connectionState = newState)
@@ -254,7 +291,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 .filter { rec ->
                     val missingOwnPhoto = rec.photoPath == null || !File(rec.photoPath).exists() || File(rec.photoPath).length() <= 1024
                     val missingMeta = rec.typeCode.isEmpty() || rec.operatorName.isEmpty() || rec.registration.isEmpty()
-                    val missingRoute = rec.callsign.isNotEmpty() && !rec.hasCurrentRoute
+                    val missingRoute = !rec.hasCurrentRoute && (rec.callsign.isNotEmpty() || rec.icao in liveIcaos)
                     missingOwnPhoto || missingMeta || missingRoute
                 }
                 .take(limit)
