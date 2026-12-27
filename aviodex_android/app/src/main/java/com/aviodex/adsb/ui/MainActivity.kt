@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         repository = AvioDexRepository.getInstance(applicationContext)
         lifecycleScope.launch(Dispatchers.IO) {
-            NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 40)
+            if (repository.state.value.liveNetworkEnabled) {
+                NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 60, clearBackoff = true)
+            }
         }
         ensurePermissionsAndStart()
 
@@ -88,7 +90,22 @@ class MainActivity : ComponentActivity() {
                     gpsLocating = gpsLocating,
                     onManualSync = {
                         lifecycleScope.launch(Dispatchers.IO) {
-                            NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 40)
+                            NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 60, clearBackoff = true)
+                        }
+                    },
+                    onToggleLiveNetwork = {
+                        val next = !repository.state.value.liveNetworkEnabled
+                        repository.setLiveNetworkEnabled(next)
+                        val msg = if (next) {
+                            "Modo En vivo activado (fotos y rutas automáticas)"
+                        } else {
+                            "Modo Offline estricto activado"
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                        if (next) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 40, clearBackoff = false)
+                            }
                         }
                     },
                     onUpdateStation = { lat, lon ->

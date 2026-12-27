@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.aviodex.adsb.data.AvioDexUiState
 import com.aviodex.adsb.model.AircraftModelCatalog
 import com.aviodex.adsb.model.AircraftRecord
+import com.aviodex.adsb.model.BadgeCategory
 import com.aviodex.adsb.model.Rarity
 import com.aviodex.adsb.model.SilhouetteType
 import com.aviodex.adsb.model.SpotterBadge
@@ -61,8 +62,21 @@ private enum class RankingCategory(val label: String) {
     DISTANCE("Distancia"),
     ALTITUDE("Altitud"),
     SPEED("Velocidad"),
+    ROUTES("Rutas"),
+    AIRPORTS("Aeropuertos"),
     COUNTRIES("Países"),
     OPERATORS("Aerolíneas")
+}
+
+private enum class BadgeFilter(val label: String) {
+    ALL("Todas"),
+    UNLOCKED("Conseguidas"),
+    LOCKED("Pendientes"),
+    FLEET("Flota"),
+    MODELS("Modelos"),
+    RADAR("Radar"),
+    ROUTES_WORLD("Rutas y Mundo"),
+    SPECIAL("Especiales")
 }
 
 @Composable
@@ -78,8 +92,20 @@ fun RankingsScreen(
     var category by remember { mutableStateOf(RankingCategory.DISTANCE) }
     var showStationDialog by remember { mutableStateOf(false) }
 
-    val profile = remember(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm) {
-        SpotterProgression.compute(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm)
+    val profile = remember(
+        state.pokedex,
+        state.caughtModelTypes,
+        state.coverageSectorsKm,
+        state.discoveredRoutes,
+        state.discoveredAirports
+    ) {
+        SpotterProgression.compute(
+            pokedex = state.pokedex,
+            caughtModelTypes = state.caughtModelTypes,
+            coverageSectorsKm = state.coverageSectorsKm,
+            discoveredRoutes = state.discoveredRoutes,
+            discoveredAirports = state.discoveredAirports
+        )
     }
 
     val list = state.pokedex
@@ -310,6 +336,25 @@ fun RankingsScreen(
                         modelPhotoPaths = state.modelPhotoPaths,
                         onClick = { onSelectAircraft(ac) }
                     )
+                }
+            }
+            RankingCategory.ROUTES -> {
+                val top = state.routeCounts.entries
+                    .sortedByDescending { it.value }
+                    .take(5)
+                if (top.isEmpty()) EmptyRankText("Aún no hay rutas descubiertas")
+                top.forEachIndexed { idx, (route, count) ->
+                    RankStatRow(rank = idx + 1, title = route, value = "${count}x")
+                }
+            }
+            RankingCategory.AIRPORTS -> {
+                val top = state.discoveredAirports.entries
+                    .sortedByDescending { it.value }
+                    .take(5)
+                if (top.isEmpty()) EmptyRankText("Aún no hay aeropuertos registrados")
+                top.forEachIndexed { idx, (iata, count) ->
+                    val name = state.airportNames[iata]?.let { " · $it" } ?: ""
+                    RankStatRow(rank = idx + 1, title = "$iata$name", value = "${count}x")
                 }
             }
             RankingCategory.COUNTRIES -> {
@@ -682,7 +727,7 @@ private fun SpotterProfileSection(
             ) {
                 Column {
                     Text(
-                        text = "Nivel ${profile.rank.level} · ${profile.rank.title}",
+                        text = "Nivel ${profile.rank.level}/${profile.maxLevel} · ${profile.rank.title}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFBBF24)
@@ -733,22 +778,68 @@ private fun SpotterProfileSection(
         }
     }
 
-    Text(
-        "Medallas y Logros",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-    )
-
-    profile.badges.chunked(2).forEach { pair ->
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            pair.forEach { badge ->
-                SpotterBadgeCard(badge = badge, modifier = Modifier.weight(1f))
+    var badgeFilter by remember { mutableStateOf(BadgeFilter.ALL) }
+    val filteredBadges = remember(profile.badges, badgeFilter) {
+        profile.badges.filter { b ->
+            when (badgeFilter) {
+                BadgeFilter.ALL -> true
+                BadgeFilter.UNLOCKED -> b.unlocked
+                BadgeFilter.LOCKED -> !b.unlocked
+                BadgeFilter.FLEET -> b.category == BadgeCategory.FLEET
+                BadgeFilter.MODELS -> b.category == BadgeCategory.MODELS
+                BadgeFilter.RADAR -> b.category == BadgeCategory.RADAR
+                BadgeFilter.ROUTES_WORLD -> b.category == BadgeCategory.ROUTES_WORLD
+                BadgeFilter.SPECIAL -> b.category == BadgeCategory.SPECIAL
             }
-            if (pair.size == 1) {
-                Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Medallas y Logros",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            "${filteredBadges.size} mostradas",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF94A3B8)
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        BadgeFilter.entries.forEach { f ->
+            FilterChip(
+                selected = badgeFilter == f,
+                onClick = { badgeFilter = f },
+                label = { Text(f.label) }
+            )
+        }
+    }
+
+    if (filteredBadges.isEmpty()) {
+        EmptyRankText("Sin medallas en este filtro")
+    } else {
+        filteredBadges.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pair.forEach { badge ->
+                    SpotterBadgeCard(badge = badge, modifier = Modifier.weight(1f))
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -797,6 +888,11 @@ private fun SpotterBadgeCard(badge: SpotterBadge, modifier: Modifier = Modifier)
                 color = Color(0xFFCBD5E1),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "+${badge.xpReward} XP · ${badge.category.label}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (badge.unlocked) accent else Color(0xFF94A3B8)
             )
             LinearProgressIndicator(
                 progress = { badge.progressFraction },

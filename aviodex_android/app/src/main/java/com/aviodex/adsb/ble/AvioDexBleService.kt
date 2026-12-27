@@ -28,8 +28,10 @@ import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.aviodex.adsb.data.AvioDexRepository
 import com.aviodex.adsb.data.BleConnectionState
+import com.aviodex.adsb.data.NetworkGate
 import com.aviodex.adsb.data.OfflineAircraftDb
 import com.aviodex.adsb.model.AircraftModelCatalog
+import com.aviodex.adsb.model.BleEvent
 import com.aviodex.adsb.model.BlePacketParser
 import com.aviodex.adsb.notify.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
@@ -355,6 +357,14 @@ class AvioDexBleService : Service() {
                     NotificationHelper.notifyRareSighting(this, catch.record, spec)
                 } else if (catch.isNewAircraft) {
                     NotificationHelper.notifyNewAircraft(this, catch.record, catch.totalAircraft)
+                }
+            }
+            if (event is BleEvent.Packet) {
+                if (repository.state.value.liveNetworkEnabled) {
+                    NetworkGate.enqueueLiveEnrichment(applicationContext, repository, event.icao)
+                }
+                repository.checkAndConsumeProgressionNotification()?.let { (rank, badges) ->
+                    NotificationHelper.notifyProgressionUnlocked(this, rank, badges)
                 }
             }
         }

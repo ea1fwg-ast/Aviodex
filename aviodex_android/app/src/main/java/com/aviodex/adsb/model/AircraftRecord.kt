@@ -35,6 +35,18 @@ data class AircraftRecord(
     val operatorName: String = "",
     val photoPath: String? = null,
     val photoCredit: String = "",
+    val photoUpdatedMs: Long = 0L,
+    val routeCallsign: String = "",
+    val originIata: String = "",
+    val originIcao: String = "",
+    val originCity: String = "",
+    val originName: String = "",
+    val destIata: String = "",
+    val destIcao: String = "",
+    val destCity: String = "",
+    val destName: String = "",
+    val seenAtNight: Boolean = false,
+    val wasWatchlistHit: Boolean = false,
     val firstSeenMs: Long,
     val lastSeenMs: Long,
     val isNewSession: Boolean = false
@@ -51,6 +63,14 @@ data class AircraftRecord(
             emergencyState == 5 -> "7500"
             else -> ""
         }
+
+    val hasCurrentRoute: Boolean
+        get() = originIata.isNotEmpty() &&
+            destIata.isNotEmpty() &&
+            (routeCallsign.isEmpty() || callsign.isEmpty() || routeCallsign.equals(callsign, ignoreCase = true))
+
+    val routeShort: String
+        get() = if (originIata.isNotEmpty() && destIata.isNotEmpty()) "$originIata → $destIata" else ""
 }
 
 sealed class BleEvent {

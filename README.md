@@ -1,6 +1,6 @@
 # AvioDex — Receptor ADS-B (1090 MHz) para Heltec WiFi LoRa 32 V3 + App Android
 
-Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.6.2** (`aviodex_android/`) con mapa vectorial offline, radar polar, modo noche OLED de alto contraste, Pokédex de aviones 2026, medallas, rankings, exportación de cartas coleccionables y **actualizaciones OTA automáticas en 1 toque dentro de la app**.
+Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.7.0** (`aviodex_android/`) con mapa vectorial offline, radar polar azul de alto contraste, **fotos exactas por matrícula/ICAO multi-fuente**, **rutas origen → destino estilo Flightradar**, modo híbrido **`En vivo / Offline`**, Pokédex de aviones 2026, **25 niveles y 56 medallas**, rankings ampliados, exportación de cartas coleccionables y **actualizaciones OTA automáticas en 1 toque dentro de la app**.
 
 > El firmware original para LilyGO T-Echo / T3-S3 (`firmware/`, `techo/`, `main/`, `models/`) y las herramientas de prueba (`host/`) se mantienen intactos del repositorio original.
 
@@ -40,7 +40,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
-## 2. App Android AvioDex v2.6.2 (`aviodex_android/`)
+## 2. App Android AvioDex v2.7.0 (`aviodex_android/`)
 
 - **Radar táctico (Mapa offline + Polar):**
   - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
@@ -48,12 +48,16 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 - **Pokédex 2026 y Watchlist (`★`):**
   - Base offline de **208.881 registros ICAO** (`aircraft_db.bin`) y catálogo de **114 modelos** con rarezas (`Común` a `Legendario`), siluetas vectoriales y fotos reales.
   - Botón `★ Watchlist` en cada modelo con filtro dedicado, anillo dorado en radar y notificación prioritaria.
-- **Rango de Spotter, 20 Medallas y Rankings:**
-  - 8 niveles de rango por XP, 20 medallas desbloqueables calculadas retroactivamente, cuadro de honor y Top 5 (distancia, altitud, velocidad, países y aerolíneas).
+- **Fotos exactas multi-fuente y rutas origen → destino:**
+  - Cascada HTTPS automática por aeronave concreta (`Planespotters hex` → `Planespotters matrícula` → `ADSBdb / image.airport-data.com` → `airport-data.com`), con recarga real en caché, etiqueta clara `Genérica · <modelo>` si solo hay foto de referencia y botón **Actualizar foto y ruta** siempre disponible en la ficha.
+  - Resolución automática de **origen → destino** por `callsign` (`api.adsbdb.com/v0/callsign/{CALLSIGN}` + respaldo `hexdb.io/api/v1/route/iata/{CALLSIGN}`), visible en tarjeta estilo Flightradar dentro de la ficha, en Radar, en Vivo/Pokédex, en etiquetas `Full` y en la Carta PNG.
+- **Rango de Spotter (25 Niveles), 56 Medallas y Rankings:**
+  - Conserva los **8 niveles y 20 medallas originales intactos** y amplía a **25 niveles** (hasta `200.000 XP`) y **56 medallas** filtrables por categoría (`Flota`, `Modelos`, `Radar`, `Rutas y Mundo`, `Especiales`) y estado, además de **Top 5 Rutas** y **Top 5 Aeropuertos**.
+  - Notificación discreta agrupada al subir de nivel o desbloquear nuevas medallas.
 - **Cartas coleccionables PNG:**
-  - Exportación de tarjetas `1080×1440` vía `FileProvider` (`exported="false"`) sin exponer coordenadas GPS ni de estación.
+  - Exportación de tarjetas `1080×1440` vía `FileProvider` (`exported="false"`) con ruta origen-destino y sin exponer coordenadas GPS ni de estación.
 - **Privacidad y seguridad (OWASP MASVS):**
-  - `BLUETOOTH_SCAN` con `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, lista blanca HTTPS (`api.planespotters.net`, `hexdb.io`) y **puerta de red de un solo uso al arrancar** (`NetworkGate` descarga metadatos/fotos pendientes al abrir la app y cierra el acceso a red en `LOCKED_OFFLINE`).
+  - `BLUETOOTH_SCAN` con `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, **0 URLs `http://`**, **0 envío de coordenadas GPS/estación en red**, lista blanca HTTPS validada en **cada redirección** (`api.planespotters.net`, `*.plnspttrs.net`, `hexdb.io`, `api.adsbdb.com`, `*airport-data.com`) y selector persistente en la barra superior **`En vivo / Offline`**.
 
 ### Compilación de la APK y actualizaciones seguras (GitHub Releases + Obtainium)
 

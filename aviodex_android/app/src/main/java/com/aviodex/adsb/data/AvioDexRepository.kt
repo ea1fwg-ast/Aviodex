@@ -6,13 +6,16 @@ import com.aviodex.adsb.model.AircraftRecord
 import com.aviodex.adsb.model.BleEvent
 import com.aviodex.adsb.model.GeoPoint
 import com.aviodex.adsb.model.Rarity
+import com.aviodex.adsb.model.SpotterBadge
+import com.aviodex.adsb.model.SpotterProgression
+import com.aviodex.adsb.model.SpotterRank
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import kotlin.math.abs
+import java.util.Calendar
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
@@ -40,8 +43,13 @@ data class AvioDexUiState(
     val stationLon: Double = -3.7038,
     val stationConfigured: Boolean = false,
     val liveTimeoutSec: Int = 90,
+    val liveNetworkEnabled: Boolean = true,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
-    val watchlistModels: Set<String> = emptySet()
+    val watchlistModels: Set<String> = emptySet(),
+    val discoveredRoutes: Set<String> = emptySet(),
+    val routeCounts: Map<String, Int> = emptyMap(),
+    val discoveredAirports: Map<String, Int> = emptyMap(),
+    val airportNames: Map<String, String> = emptyMap()
 )
 
 data class CatchResult(
@@ -61,10 +69,17 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private val stationFile = File(appContext.filesDir, "station.json")
     private val coverageFile = File(appContext.filesDir, "coverage_rose.json")
     private val watchlistFile = File(appContext.filesDir, "watchlist.json")
+    private val routesFile = File(appContext.filesDir, "routes_history.json")
+    private val progressionFile = File(appContext.filesDir, "progression_notify.json")
+
     private val records = LinkedHashMap<String, AircraftRecord>()
     private val liveBuffer = ArrayDeque<AircraftRecord>(40)
     private val coverageSectors = DoubleArray(36)
     private val watchlistModels = LinkedHashSet<String>()
+    private val routeCounts = LinkedHashMap<String, Int>()
+    private val airportCounts = LinkedHashMap<String, Int>()
+    private val airportNames = LinkedHashMap<String, String>()
+    private val countedRouteKeys = LinkedHashSet<String>()
     private val emergencyAlertLastMs = HashMap<String, Long>()
     private val watchlistAlertLastMs = HashMap<String, Long>()
     private val rareAlertLastMs = HashMap<String, Long>()
@@ -73,20 +88,43 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private var stationLon = -3.7038
     private var stationCustom = false
     private var liveTimeoutSec = 90
+    private var liveNetworkEnabled = true
+
+    private var notifiedLevel = 1
+    private val notifiedBadgeIds = LinkedHashSet<String>()
+    private var progressionBaselineInitialized = false
 
     private val _state = MutableStateFlow(AvioDexUiState())
     val state: StateFlow<AvioDexUiState> = _state.asStateFlow()
 
     init {
         loadStation()
+        NetworkGate.setLiveMode(liveNetworkEnabled)
         loadCoverage()
         loadWatchlist()
+        loadRoutesHistory()
         loadFromDisk()
+        loadOrInitProgressionBaseline()
+    }
+
+    fun getRecord(icao: String): AircraftRecord? {
+        synchronized(lock) {
+            return records[icao]
+        }
     }
 
     fun setConnectionState(newState: BleConnectionState) {
         synchronized(lock) {
             _state.value = _state.value.copy(connectionState = newState)
+        }
+    }
+
+    fun setLiveNetworkEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            liveNetworkEnabled = enabled
+            saveStationLocked()
+            NetworkGate.setLiveMode(enabled)
+            emitStateLocked()
         }
     }
 
@@ -205,15 +243,19 @@ class AvioDexRepository private constructor(private val appContext: Context) {
         }
     }
 
-    fun getRecordsNeedingEnrichment(limit: Int = 40): List<AircraftRecord> {
+    fun getRecordsNeedingEnrichment(limit: Int = 60): List<AircraftRecord> {
         synchronized(lock) {
+            val liveIcaos = liveBuffer.map { it.icao }.toSet()
             return records.values
-                .sortedByDescending { it.lastSeenMs }
-                .filter {
-                    it.photoPath == null ||
-                        !File(it.photoPath).exists() ||
-                        it.typeCode.isEmpty() ||
-                        it.operatorName.isEmpty()
+                .sortedWith(
+                    compareByDescending<AircraftRecord> { it.icao in liveIcaos }
+                        .thenByDescending { it.lastSeenMs }
+                )
+                .filter { rec ->
+                    val missingOwnPhoto = rec.photoPath == null || !File(rec.photoPath).exists() || File(rec.photoPath).length() <= 1024
+                    val missingMeta = rec.typeCode.isEmpty() || rec.operatorName.isEmpty() || rec.registration.isEmpty()
+                    val missingRoute = rec.callsign.isNotEmpty() && !rec.hasCurrentRoute
+                    missingOwnPhoto || missingMeta || missingRoute
                 }
                 .take(limit)
         }
@@ -222,6 +264,8 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     fun onBleEvent(event: BleEvent): CatchResult? {
         synchronized(lock) {
             val now = System.currentTimeMillis()
+            val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val isNightNow = hourOfDay in 0..5
             return when (event) {
                 is BleEvent.Packet -> {
                     val existing = records[event.icao]
@@ -251,6 +295,9 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                     val nowIsEmergency = resolvedSq == "7700" || resolvedSq == "7600" || resolvedSq == "7500" ||
                         resolvedEmg in setOf(1, 4, 5)
                     val resolvedHadEmg = (existing?.hadEmergency == true) || nowIsEmergency
+                    val nowWatchlistHit = resolvedType.isNotEmpty() && watchlistModels.contains(resolvedType)
+                    val resolvedWatchlistHit = (existing?.wasWatchlistHit == true) || nowWatchlistHit
+                    val resolvedSeenAtNight = (existing?.seenAtNight == true) || isNightNow
 
                     val newTrail = buildTrail(existing?.trail ?: emptyList(), event.lat, event.lon, now, resolvedAlt)
                     val updated = if (existing == null) {
@@ -277,6 +324,8 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                             typeCode = resolvedType,
                             modelName = resolvedModel,
                             manufacturer = resolvedMfr,
+                            seenAtNight = resolvedSeenAtNight,
+                            wasWatchlistHit = resolvedWatchlistHit,
                             firstSeenMs = now,
                             lastSeenMs = now,
                             isNewSession = true
@@ -304,6 +353,8 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                             typeCode = resolvedType,
                             modelName = resolvedModel,
                             manufacturer = resolvedMfr,
+                            seenAtNight = resolvedSeenAtNight,
+                            wasWatchlistHit = resolvedWatchlistHit,
                             lastSeenMs = now,
                             isNewSession = existing.isNewSession
                         )
@@ -322,8 +373,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                     val isNewModel = resolvedType.isNotEmpty() && !wasModelKnown
                     val shouldAlertEmergency = nowIsEmergency &&
                         cooldownPassed(emergencyAlertLastMs, event.icao, now)
-                    val shouldAlertWatchlist = resolvedType.isNotEmpty() &&
-                        watchlistModels.contains(resolvedType) &&
+                    val shouldAlertWatchlist = nowWatchlistHit &&
                         cooldownPassed(watchlistAlertLastMs, event.icao, now)
                     val shouldAlertRare = (spec?.rarity == Rarity.EPIC || spec?.rarity == Rarity.LEGENDARY) &&
                         cooldownPassed(rareAlertLastMs, event.icao, now)
@@ -393,7 +443,8 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     fun applyEnrichment(
         icao: String,
         meta: HexDbMeta?,
-        photo: PhotoResult?
+        photo: PhotoResult?,
+        route: FlightRouteMeta? = null
     ): CatchResult? {
         synchronized(lock) {
             val existing = records[icao] ?: return null
@@ -401,14 +452,27 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             val wasModelKnown = existing.typeCode.isNotEmpty() ||
                 (newType.isNotEmpty() && records.values.any { it.icao != icao && it.typeCode.equals(newType, ignoreCase = true) })
             val spec = AircraftModelCatalog.lookup(newType)
+            val resolvedOp = existing.operatorName
+                .ifEmpty { meta?.operatorName ?: "" }
+                .ifEmpty { route?.airlineName ?: "" }
             val updated = existing.copy(
                 registration = existing.registration.ifEmpty { meta?.registration ?: "" },
                 typeCode = newType,
                 modelName = existing.modelName.ifEmpty { spec?.name ?: meta?.typeName ?: "" },
                 manufacturer = existing.manufacturer.ifEmpty { spec?.manufacturer ?: meta?.manufacturer ?: "" },
-                operatorName = existing.operatorName.ifEmpty { meta?.operatorName ?: "" },
+                operatorName = resolvedOp,
                 photoPath = photo?.localPath ?: existing.photoPath,
-                photoCredit = photo?.credit ?: existing.photoCredit
+                photoCredit = if (photo != null && photo.credit.isNotEmpty()) photo.credit else existing.photoCredit,
+                photoUpdatedMs = photo?.updatedMs ?: existing.photoUpdatedMs,
+                routeCallsign = route?.callsign ?: existing.routeCallsign,
+                originIata = route?.originIata ?: existing.originIata,
+                originIcao = route?.originIcao ?: existing.originIcao,
+                originCity = route?.originCity ?: existing.originCity,
+                originName = route?.originName ?: existing.originName,
+                destIata = route?.destIata ?: existing.destIata,
+                destIcao = route?.destIcao ?: existing.destIcao,
+                destCity = route?.destCity ?: existing.destCity,
+                destName = route?.destName ?: existing.destName
             )
             records[icao] = updated
             for (i in liveBuffer.indices) {
@@ -416,6 +480,22 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                     liveBuffer[i] = updated
                     break
                 }
+            }
+            if (route != null && route.originIata.isNotEmpty() && route.destIata.isNotEmpty()) {
+                val countKey = "$icao:${route.callsign}"
+                if (countedRouteKeys.add(countKey)) {
+                    val routeStr = "${route.originIata} → ${route.destIata}"
+                    routeCounts[routeStr] = (routeCounts[routeStr] ?: 0) + 1
+                    airportCounts[route.originIata] = (airportCounts[route.originIata] ?: 0) + 1
+                    airportCounts[route.destIata] = (airportCounts[route.destIata] ?: 0) + 1
+                }
+                if (route.originCity.isNotEmpty() || route.originName.isNotEmpty()) {
+                    airportNames[route.originIata] = route.originCity.ifEmpty { route.originName }
+                }
+                if (route.destCity.isNotEmpty() || route.destName.isNotEmpty()) {
+                    airportNames[route.destIata] = route.destCity.ifEmpty { route.destName }
+                }
+                saveRoutesHistoryLocked()
             }
             saveToDiskLocked()
             emitStateLocked()
@@ -432,6 +512,29 @@ class AvioDexRepository private constructor(private val appContext: Context) {
         }
     }
 
+    fun checkAndConsumeProgressionNotification(): Pair<SpotterRank?, List<SpotterBadge>>? {
+        synchronized(lock) {
+            if (!progressionBaselineInitialized) return null
+            val st = _state.value
+            val profile = SpotterProgression.compute(
+                pokedex = st.pokedex,
+                caughtModelTypes = st.caughtModelTypes,
+                coverageSectorsKm = st.coverageSectorsKm,
+                discoveredRoutes = st.discoveredRoutes,
+                discoveredAirports = st.discoveredAirports
+            )
+            val newRank = if (profile.rank.level > notifiedLevel) profile.rank else null
+            val newBadges = profile.badges.filter { it.unlocked && it.id !in notifiedBadgeIds }
+            if (newRank == null && newBadges.isEmpty()) return null
+            if (profile.rank.level > notifiedLevel) {
+                notifiedLevel = profile.rank.level
+            }
+            newBadges.forEach { notifiedBadgeIds.add(it.id) }
+            saveProgressionBaselineLocked()
+            return newRank to newBadges
+        }
+    }
+
     private fun buildTrail(
         current: List<GeoPoint>,
         lat: Double?,
@@ -441,7 +544,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     ): List<GeoPoint> {
         if (lat == null || lon == null) return current
         val last = current.lastOrNull()
-        if (last != null && abs(last.lat - lat) < 0.0002 && abs(last.lon - lon) < 0.0002) {
+        if (last != null && kotlin.math.abs(last.lat - lat) < 0.0002 && kotlin.math.abs(last.lon - lon) < 0.0002) {
             return current
         }
         return (current + GeoPoint(lat, lon, nowMs, altFt)).takeLast(48)
@@ -510,9 +613,117 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             stationLon = stationLon,
             stationConfigured = stationCustom,
             liveTimeoutSec = liveTimeoutSec,
+            liveNetworkEnabled = liveNetworkEnabled,
             coverageSectorsKm = coverageSectors.toList(),
-            watchlistModels = watchlistModels.toSet()
+            watchlistModels = watchlistModels.toSet(),
+            discoveredRoutes = routeCounts.keys.toSet(),
+            routeCounts = routeCounts.toMap(),
+            discoveredAirports = airportCounts.toMap(),
+            airportNames = airportNames.toMap()
         )
+    }
+
+    private fun loadOrInitProgressionBaseline() {
+        synchronized(lock) {
+            if (progressionFile.exists()) {
+                try {
+                    val o = JSONObject(progressionFile.readText(Charsets.UTF_8))
+                    notifiedLevel = o.optInt("notifiedLevel", 1).coerceIn(1, 25)
+                    val arr = o.optJSONArray("notifiedBadges")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optString(i, "").trim()
+                            if (id.isNotEmpty()) notifiedBadgeIds.add(id)
+                        }
+                    }
+                    progressionBaselineInitialized = true
+                    return
+                } catch (_: Exception) {
+                }
+            }
+            // Silent baseline initialization so upgrading never spams retroactive notifications
+            val st = _state.value
+            val current = SpotterProgression.compute(
+                pokedex = st.pokedex,
+                caughtModelTypes = st.caughtModelTypes,
+                coverageSectorsKm = st.coverageSectorsKm,
+                discoveredRoutes = st.discoveredRoutes,
+                discoveredAirports = st.discoveredAirports
+            )
+            notifiedLevel = current.rank.level
+            notifiedBadgeIds.clear()
+            current.badges.filter { it.unlocked }.forEach { notifiedBadgeIds.add(it.id) }
+            progressionBaselineInitialized = true
+            saveProgressionBaselineLocked()
+        }
+    }
+
+    private fun saveProgressionBaselineLocked() {
+        try {
+            val arr = JSONArray()
+            notifiedBadgeIds.forEach { arr.put(it) }
+            val o = JSONObject().apply {
+                put("notifiedLevel", notifiedLevel)
+                put("notifiedBadges", arr)
+            }
+            val tmp = File(appContext.filesDir, "progression_notify.json.tmp")
+            tmp.writeText(o.toString(), Charsets.UTF_8)
+            tmp.renameTo(progressionFile)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadRoutesHistory() {
+        if (!routesFile.exists()) return
+        try {
+            val o = JSONObject(routesFile.readText(Charsets.UTF_8))
+            o.optJSONObject("routes")?.let { rObj ->
+                rObj.keys().forEach { k ->
+                    routeCounts[k] = rObj.optInt(k, 1).coerceAtLeast(1)
+                }
+            }
+            o.optJSONObject("airports")?.let { aObj ->
+                aObj.keys().forEach { k ->
+                    airportCounts[k] = aObj.optInt(k, 1).coerceAtLeast(1)
+                }
+            }
+            o.optJSONObject("airportNames")?.let { nObj ->
+                nObj.keys().forEach { k ->
+                    val v = nObj.optString(k, "").trim()
+                    if (v.isNotEmpty()) airportNames[k] = v
+                }
+            }
+            o.optJSONArray("countedKeys")?.let { cArr ->
+                for (i in 0 until cArr.length()) {
+                    val v = cArr.optString(i, "").trim()
+                    if (v.isNotEmpty()) countedRouteKeys.add(v)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveRoutesHistoryLocked() {
+        try {
+            val rObj = JSONObject()
+            routeCounts.forEach { (k, v) -> rObj.put(k, v) }
+            val aObj = JSONObject()
+            airportCounts.forEach { (k, v) -> aObj.put(k, v) }
+            val nObj = JSONObject()
+            airportNames.forEach { (k, v) -> nObj.put(k, v) }
+            val cArr = JSONArray()
+            countedRouteKeys.toList().takeLast(2000).forEach { cArr.put(it) }
+            val root = JSONObject().apply {
+                put("routes", rObj)
+                put("airports", aObj)
+                put("airportNames", nObj)
+                put("countedKeys", cArr)
+            }
+            val tmp = File(appContext.filesDir, "routes_history.json.tmp")
+            tmp.writeText(root.toString(), Charsets.UTF_8)
+            tmp.renameTo(routesFile)
+        } catch (_: Exception) {
+        }
     }
 
     private fun loadCoverage() {
@@ -569,6 +780,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 stationCustom = o.optBoolean("custom", true)
             }
             liveTimeoutSec = o.optInt("liveTimeoutSec", 90).coerceIn(30, 600)
+            liveNetworkEnabled = o.optBoolean("liveNetworkEnabled", true)
         } catch (_: Exception) {
         }
     }
@@ -580,8 +792,11 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 put("lon", stationLon)
                 put("custom", stationCustom)
                 put("liveTimeoutSec", liveTimeoutSec)
+                put("liveNetworkEnabled", liveNetworkEnabled)
             }
-            stationFile.writeText(o.toString(), Charsets.UTF_8)
+            val tmp = File(appContext.filesDir, "station.json.tmp")
+            tmp.writeText(o.toString(), Charsets.UTF_8)
+            tmp.renameTo(stationFile)
         } catch (_: Exception) {
         }
     }
@@ -625,6 +840,18 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                         operatorName = o.optString("operator", ""),
                         photoPath = if (o.has("photoPath")) o.getString("photoPath") else null,
                         photoCredit = o.optString("photoCredit", ""),
+                        photoUpdatedMs = o.optLong("photoUpdatedMs", 0L),
+                        routeCallsign = o.optString("routeCallsign", ""),
+                        originIata = o.optString("originIata", ""),
+                        originIcao = o.optString("originIcao", ""),
+                        originCity = o.optString("originCity", ""),
+                        originName = o.optString("originName", ""),
+                        destIata = o.optString("destIata", ""),
+                        destIcao = o.optString("destIcao", ""),
+                        destCity = o.optString("destCity", ""),
+                        destName = o.optString("destName", ""),
+                        seenAtNight = o.optBoolean("seenAtNight", false),
+                        wasWatchlistHit = o.optBoolean("wasWatchlistHit", false),
                         firstSeenMs = o.optLong("firstSeenMs", 0L),
                         lastSeenMs = o.optLong("lastSeenMs", 0L)
                     )
@@ -664,6 +891,18 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                     if (r.operatorName.isNotEmpty()) put("operator", r.operatorName)
                     r.photoPath?.let { put("photoPath", it) }
                     if (r.photoCredit.isNotEmpty()) put("photoCredit", r.photoCredit)
+                    if (r.photoUpdatedMs > 0L) put("photoUpdatedMs", r.photoUpdatedMs)
+                    if (r.routeCallsign.isNotEmpty()) put("routeCallsign", r.routeCallsign)
+                    if (r.originIata.isNotEmpty()) put("originIata", r.originIata)
+                    if (r.originIcao.isNotEmpty()) put("originIcao", r.originIcao)
+                    if (r.originCity.isNotEmpty()) put("originCity", r.originCity)
+                    if (r.originName.isNotEmpty()) put("originName", r.originName)
+                    if (r.destIata.isNotEmpty()) put("destIata", r.destIata)
+                    if (r.destIcao.isNotEmpty()) put("destIcao", r.destIcao)
+                    if (r.destCity.isNotEmpty()) put("destCity", r.destCity)
+                    if (r.destName.isNotEmpty()) put("destName", r.destName)
+                    if (r.seenAtNight) put("seenAtNight", true)
+                    if (r.wasWatchlistHit) put("wasWatchlistHit", true)
                     put("firstSeenMs", r.firstSeenMs)
                     put("lastSeenMs", r.lastSeenMs)
                 }

@@ -59,9 +59,18 @@ fun AircraftPhotoOrSilhouette(
     silhouette: SilhouetteType,
     accentColor: Color,
     modifier: Modifier = Modifier,
-    locked: Boolean = false
+    locked: Boolean = false,
+    photoVersion: Long = 0L
 ) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = photoPath, key2 = locked) {
+    val fileStamp = if (!locked && !photoPath.isNullOrEmpty()) {
+        val f = File(photoPath)
+        if (f.exists()) "${f.lastModified()}_${f.length()}" else "missing"
+    } else "none"
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = photoPath,
+        key2 = "$locked|$photoVersion|$fileStamp"
+    ) {
         value = if (!locked && !photoPath.isNullOrEmpty()) {
             withContext(Dispatchers.IO) {
                 try {

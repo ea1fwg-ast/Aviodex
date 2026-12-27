@@ -16,6 +16,8 @@ import com.aviodex.adsb.R
 import com.aviodex.adsb.model.AircraftModelCatalog
 import com.aviodex.adsb.model.AircraftModelSpec
 import com.aviodex.adsb.model.AircraftRecord
+import com.aviodex.adsb.model.SpotterBadge
+import com.aviodex.adsb.model.SpotterRank
 import com.aviodex.adsb.ui.MainActivity
 
 object NotificationHelper {
@@ -25,7 +27,9 @@ object NotificationHelper {
     const val CHANNEL_EMERGENCY = "aviodex_emergency"
     const val CHANNEL_WATCHLIST = "aviodex_watchlist"
     const val CHANNEL_RARE = "aviodex_rare"
+    const val CHANNEL_ACHIEVEMENTS = "aviodex_achievements"
     const val SERVICE_NOTIFICATION_ID = 1001
+    private const val ACHIEVEMENT_NOTIFICATION_ID = 2001
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -76,12 +80,20 @@ object NotificationHelper {
             description = "Aviso especial para aeronaves Épicas o Legendarias"
             enableVibration(true)
         }
+        val achievementChannel = NotificationChannel(
+            CHANNEL_ACHIEVEMENTS,
+            "Niveles y Medallas",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Resumen discreto al subir de nivel o desbloquear nuevas medallas"
+        }
         manager.createNotificationChannel(serviceChannel)
         manager.createNotificationChannel(catchChannel)
         manager.createNotificationChannel(modelChannel)
         manager.createNotificationChannel(emergencyChannel)
         manager.createNotificationChannel(watchlistChannel)
         manager.createNotificationChannel(rareChannel)
+        manager.createNotificationChannel(achievementChannel)
     }
 
     fun buildServiceNotification(context: Context, statusText: String): Notification {
@@ -215,6 +227,51 @@ object NotificationHelper {
             .setContentIntent(openIntent)
             .build()
         NotificationManagerCompat.from(context).notify(("rare_" + record.icao).hashCode(), notification)
+    }
+
+    fun notifyProgressionUnlocked(
+        context: Context,
+        newRank: SpotterRank?,
+        unlockedBadges: List<SpotterBadge>
+    ) {
+        if (!canPostNotifications(context)) return
+        if (newRank == null && unlockedBadges.isEmpty()) return
+        val openIntent = PendingIntent.getActivity(
+            context,
+            ACHIEVEMENT_NOTIFICATION_ID,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val title = when {
+            newRank != null && unlockedBadges.isNotEmpty() ->
+                "¡Nivel ${newRank.level}! · +${unlockedBadges.size} medalla(s)"
+            newRank != null ->
+                "¡Subiste a Nivel ${newRank.level}: ${newRank.title}!"
+            unlockedBadges.size == 1 ->
+                "Medalla desbloqueada: ${unlockedBadges.first().title}"
+            else ->
+                "${unlockedBadges.size} nuevas medallas desbloqueadas"
+        }
+        val body = buildString {
+            if (newRank != null && unlockedBadges.isNotEmpty()) {
+                append(newRank.title).append(" · ")
+            }
+            if (unlockedBadges.isNotEmpty()) {
+                append(unlockedBadges.take(3).joinToString(", ") { it.title })
+                if (unlockedBadges.size > 3) append(" y ${unlockedBadges.size - 3} más")
+            } else if (newRank != null) {
+                append("¡Sigue cazando aviones para llegar al nivel 25!")
+            }
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ACHIEVEMENTS)
+            .setSmallIcon(R.drawable.ic_stat_plane)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(openIntent)
+            .build()
+        NotificationManagerCompat.from(context).notify(ACHIEVEMENT_NOTIFICATION_ID, notification)
     }
 
     private fun canPostNotifications(context: Context): Boolean {

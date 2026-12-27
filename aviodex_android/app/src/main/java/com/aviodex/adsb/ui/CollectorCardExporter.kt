@@ -49,13 +49,14 @@ object CollectorCardExporter {
         val photoPath = if (hasOwnPhoto) record.photoPath else modelPhotoPaths[record.typeCode]
         val credit = when {
             hasOwnPhoto && record.photoCredit.isNotEmpty() -> "Foto: ${record.photoCredit}"
-            !hasOwnPhoto && !photoPath.isNullOrEmpty() -> "Foto ref. ${record.typeCode}"
+            !hasOwnPhoto && !photoPath.isNullOrEmpty() -> "Foto genérica · ${record.typeCode}"
             else -> ""
         }
 
         val title = record.callsign.ifEmpty { record.icao }
         val subtitle = spec?.name ?: record.modelName.ifEmpty { "Aeronave ADS-B" }
         val metaLine = listOf(
+            if (record.hasCurrentRoute) record.routeShort else "",
             record.registration.ifEmpty { "ICAO ${record.icao}" },
             record.manufacturer.ifEmpty { spec?.manufacturer ?: "" },
             record.operatorName

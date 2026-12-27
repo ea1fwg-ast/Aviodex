@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AssistChip
@@ -86,6 +87,7 @@ fun AvioDexScreen(
     onPruneStaleLive: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
+    onToggleLiveNetwork: () -> Unit = {},
     onStartAutoUpdate: (UpdateInfo) -> Unit = {},
     onInstallDownloadedUpdate: (File) -> Unit = {},
     onRequestPermissions: () -> Unit
@@ -97,8 +99,20 @@ fun AvioDexScreen(
     var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
-    val spotterProfile = remember(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm) {
-        SpotterProgression.compute(state.pokedex, state.caughtModelTypes, state.coverageSectorsKm)
+    val spotterProfile = remember(
+        state.pokedex,
+        state.caughtModelTypes,
+        state.coverageSectorsKm,
+        state.discoveredRoutes,
+        state.discoveredAirports
+    ) {
+        SpotterProgression.compute(
+            pokedex = state.pokedex,
+            caughtModelTypes = state.caughtModelTypes,
+            coverageSectorsKm = state.coverageSectorsKm,
+            discoveredRoutes = state.discoveredRoutes,
+            discoveredAirports = state.discoveredAirports
+        )
     }
 
     val inspectedRecord = inspectedIcao?.let { icao ->
@@ -130,18 +144,27 @@ fun AvioDexScreen(
                 },
                 actions = {
                     val isSyncing = networkStatus.phase == SyncPhase.SYNCING
+                    val liveMode = state.liveNetworkEnabled
                     Surface(
-                        color = if (isSyncing) Color(0x3338BDF8) else Color(0x2234D399),
-                        shape = RoundedCornerShape(8.dp)
+                        color = when {
+                            isSyncing || liveMode -> Color(0x3338BDF8)
+                            else -> Color(0x2234D399)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.clickable { onToggleLiveNetwork() }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (isSyncing) Icons.Default.Sync else Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = if (isSyncing) Color(0xFF38BDF8) else Color(0xFF34D399),
+                                imageVector = when {
+                                    isSyncing -> Icons.Default.Sync
+                                    liveMode -> Icons.Default.Public
+                                    else -> Icons.Default.Lock
+                                },
+                                contentDescription = if (liveMode) "Cambiar a Offline" else "Cambiar a En vivo",
+                                tint = if (isSyncing || liveMode) Color(0xFF38BDF8) else Color(0xFF34D399),
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -150,13 +173,16 @@ fun AvioDexScreen(
                                     is UpdateDownloadState.Downloading ->
                                         if (dl.progressPct >= 0) "OTA ${dl.progressPct}%" else "OTA..."
                                     is UpdateDownloadState.Verifying -> "Verificando"
-                                    else -> if (isSyncing) {
-                                        "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
-                                    } else {
-                                        "Offline"
+                                    else -> when {
+                                        isSyncing && networkStatus.activeLiveLabel.isNotEmpty() ->
+                                            networkStatus.activeLiveLabel.take(8)
+                                        isSyncing ->
+                                            "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
+                                        liveMode -> "En vivo"
+                                        else -> "Offline"
                                     }
                                 },
-                                color = if (isSyncing) Color(0xFF38BDF8) else Color(0xFF34D399),
+                                color = if (isSyncing || liveMode) Color(0xFF38BDF8) else Color(0xFF34D399),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -383,6 +409,7 @@ fun AvioDexScreen(
                     stationLon = state.stationLon,
                     coverageSectorsKm = state.coverageSectorsKm,
                     watchlistModels = state.watchlistModels,
+                    modelPhotoPaths = state.modelPhotoPaths,
                     onOpenAircraft = { inspectedIcao = it.icao }
                 )
                 1 -> {
@@ -552,7 +579,8 @@ private fun AircraftCard(
     val spec = remember(record.typeCode) { AircraftModelCatalog.lookup(record.typeCode) }
     val rarity = spec?.rarity ?: Rarity.COMMON
     val rarityColor = Color(rarity.colorHex)
-    val thumb = record.photoPath ?: modelPhotoPaths[record.typeCode]
+    val ownPhoto = record.photoPath?.takeIf { java.io.File(it).exists() && java.io.File(it).length() > 1024 }
+    val thumb = ownPhoto ?: modelPhotoPaths[record.typeCode]?.takeIf { java.io.File(it).exists() }
 
     Card(
         modifier = Modifier
@@ -563,14 +591,35 @@ private fun AircraftCard(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AircraftPhotoOrSilhouette(
-                photoPath = thumb,
-                silhouette = spec?.silhouette ?: SilhouetteType.NARROWBODY,
-                accentColor = rarityColor,
+            androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(10.dp))
-            )
+            ) {
+                AircraftPhotoOrSilhouette(
+                    photoPath = thumb,
+                    silhouette = spec?.silhouette ?: SilhouetteType.NARROWBODY,
+                    accentColor = rarityColor,
+                    photoVersion = record.photoUpdatedMs,
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (ownPhoto == null && thumb != null) {
+                    Surface(
+                        color = Color(0xCC92400E),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Genérica",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -615,6 +664,21 @@ private fun AircraftCard(
                         color = Color(0xFF7DD3FC),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (record.hasCurrentRoute) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val routeDetail = listOf(
+                        record.originCity.ifEmpty { "" },
+                        record.destCity.ifEmpty { "" }
+                    ).filter { it.isNotEmpty() }.joinToString(" → ")
+                    Text(
+                        text = if (routeDetail.isNotEmpty()) "${record.routeShort}  ·  $routeDetail" else record.routeShort,
+                        color = Color(0xFF34D399),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

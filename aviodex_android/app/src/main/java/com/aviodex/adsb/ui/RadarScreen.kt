@@ -92,6 +92,7 @@ fun RadarScreen(
     stationLon: Double = -3.7038,
     coverageSectorsKm: List<Double> = List(36) { 0.0 },
     watchlistModels: Set<String> = emptySet(),
+    modelPhotoPaths: Map<String, String> = emptyMap(),
     onOpenAircraft: (AircraftRecord) -> Unit = {}
 ) {
     var mapMode by remember { mutableStateOf(true) }
@@ -231,14 +232,31 @@ fun RadarScreen(
                     modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AircraftPhotoOrSilhouette(
-                        photoPath = selected.photoPath,
-                        silhouette = spec?.silhouette ?: SilhouetteType.NARROWBODY,
-                        accentColor = Color(rarity.colorHex),
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                    )
+                    val ownPhoto = selected.photoPath?.takeIf { java.io.File(it).exists() }
+                    val displayThumb = ownPhoto ?: modelPhotoPaths[selected.typeCode]
+                    Box(modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp))) {
+                        AircraftPhotoOrSilhouette(
+                            photoPath = displayThumb,
+                            silhouette = spec?.silhouette ?: SilhouetteType.NARROWBODY,
+                            accentColor = Color(rarity.colorHex),
+                            photoVersion = selected.photoUpdatedMs,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (ownPhoto == null && displayThumb != null) {
+                            Surface(
+                                color = Color(0xCC92400E),
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Genérica",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 3.dp)
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
@@ -251,11 +269,24 @@ fun RadarScreen(
                                 color = Color(0xFFFDE047),
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = selected.registration.ifEmpty { "ICAO ${selected.icao}" },
-                                color = Color(0xFFE2E8F0),
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (selected.hasCurrentRoute) {
+                                    Surface(color = Color(0xFF0F2942), shape = RoundedCornerShape(6.dp)) {
+                                        Text(
+                                            text = selected.routeShort,
+                                            color = Color(0xFF34D399),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = selected.registration.ifEmpty { "ICAO ${selected.icao}" },
+                                    color = Color(0xFFE2E8F0),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                         val modelText = spec?.name ?: selected.modelName.ifEmpty { selected.typeCode }
                         if (modelText.isNotEmpty()) {
@@ -905,6 +936,7 @@ private fun formatRadarLabel(
         }
         RadarLabelMode.FULL -> buildString {
             append(prefix).append(base)
+            if (ac.hasCurrentRoute) append(" ${ac.originIata}→${ac.destIata}")
             if (ac.typeCode.isNotEmpty()) append(" [${ac.typeCode}]")
             ac.lastAltFt?.let { append(" FL${it / 100}") }
             ac.groundSpeedKt?.let { append(" ${it}kt") }
