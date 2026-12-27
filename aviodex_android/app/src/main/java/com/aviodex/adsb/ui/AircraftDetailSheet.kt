@@ -123,7 +123,7 @@ fun AircraftDetailSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "EMERGENCIA SQUAWK ${record.emergencyCode.ifEmpty { "7700" }}",
+                            text = "${s("EMERGENCIA SQUAWK", "EMERGENCY SQUAWK")} ${record.emergencyCode.ifEmpty { "7700" }}",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.labelLarge
@@ -146,9 +146,9 @@ fun AircraftDetailSheet(
                     modifier = Modifier.fillMaxSize()
                 )
                 val creditText = when {
-                    hasOwnPhoto && record.photoCredit.isNotEmpty() -> "Foto: ${record.photoCredit}"
-                    hasOwnPhoto -> "Foto exacta · ${record.registration.ifEmpty { record.icao }}"
-                    modelFallbackPhoto != null -> "Genérica · ${record.typeCode.ifEmpty { "modelo" }}"
+                    hasOwnPhoto && record.photoCredit.isNotEmpty() -> "${s("Foto", "Photo")}: ${record.photoCredit}"
+                    hasOwnPhoto -> "${s("Foto exacta", "Exact photo")} · ${record.registration.ifEmpty { record.icao }}"
+                    modelFallbackPhoto != null -> "${s("Genérica", "Generic")} · ${record.typeCode.ifEmpty { s("modelo", "model") }}"
                     else -> ""
                 }
                 if (creditText.isNotEmpty()) {
@@ -188,10 +188,10 @@ fun AircraftDetailSheet(
                             if (!res.photoUpdated) noPhotoFound = true
                             withContext(Dispatchers.Main) {
                                 val msg = when {
-                                    res.photoUpdated && res.routeUpdated -> "Foto exacta y ruta actualizadas"
-                                    res.photoUpdated -> "Foto exacta actualizada"
-                                    res.routeUpdated -> "Ruta actualizada (sin foto pública exacta)"
-                                    else -> "Sin foto nueva ni ruta disponible ahora"
+                                    res.photoUpdated && res.routeUpdated -> tr("Foto exacta y ruta actualizadas", "Exact photo and route updated")
+                                    res.photoUpdated -> tr("Foto exacta actualizada", "Exact photo updated")
+                                    res.routeUpdated -> tr("Ruta actualizada (sin foto pública exacta)", "Route updated (no public exact photo)")
+                                    else -> tr("Sin foto nueva ni ruta disponible ahora", "No new photo or route available right now")
                                 }
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
@@ -206,10 +206,10 @@ fun AircraftDetailSheet(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     when {
-                        fetching -> "Actualizando foto y ruta..."
-                        hasOwnPhoto -> "Actualizar foto y ruta"
-                        noPhotoFound -> "Sin foto pública · Reintentar"
-                        else -> "Buscar foto exacta y ruta"
+                        fetching -> s("Actualizando foto y ruta...", "Updating photo and route...")
+                        hasOwnPhoto -> s("Actualizar foto y ruta", "Update photo & route")
+                        noPhotoFound -> s("Sin foto pública · Reintentar", "No public photo · Retry")
+                        else -> s("Buscar foto exacta y ruta", "Find exact photo & route")
                     }
                 )
             }
@@ -239,7 +239,7 @@ fun AircraftDetailSheet(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            val modelLine = spec?.name ?: record.modelName.ifEmpty { "Modelo por identificar" }
+            val modelLine = spec?.name ?: record.modelName.ifEmpty { s("Modelo por identificar", "Model pending identification") }
             Text(
                 text = modelLine,
                 style = MaterialTheme.typography.titleMedium,
@@ -342,7 +342,10 @@ fun AircraftDetailSheet(
             } else if (record.callsign.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Ruta de ${record.callsign} pendiente · pulsa Actualizar foto y ruta",
+                    text = s(
+                        "Ruta de ${record.callsign} pendiente · pulsa Actualizar foto y ruta",
+                        "Route for ${record.callsign} pending · tap Update photo & route"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF94A3B8)
                 )
@@ -350,11 +353,11 @@ fun AircraftDetailSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
-                SpecChip("Altitud", record.lastAltFt?.let { "$it ft" } ?: "—", Modifier.weight(1f))
+                SpecChip(s("Altitud", "Altitude"), record.lastAltFt?.let { "$it ft" } ?: "—", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip("Velocidad", record.groundSpeedKt?.let { "$it kt" } ?: "—", Modifier.weight(1f))
+                SpecChip(s("Velocidad", "Speed"), record.groundSpeedKt?.let { "$it kt" } ?: "—", Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip("Rumbo", record.trackDeg?.let { "$it°" } ?: "—", Modifier.weight(1f))
+                SpecChip(s("Rumbo", "Heading"), record.trackDeg?.let { "$it°" } ?: "—", Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -366,26 +369,26 @@ fun AircraftDetailSheet(
                     }
                 } ?: "—"
                 val distStr = record.maxDistanceKm?.let { String.format(Locale.US, "%.1f km", it) } ?: "—"
-                SpecChip("Ascenso/Desc", vrStr, Modifier.weight(1.2f))
+                SpecChip(s("Ascenso/Desc", "Climb/Desc"), vrStr, Modifier.weight(1.2f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip("Alcance máx", distStr, Modifier.weight(1f))
+                SpecChip(s("Alcance máx", "Max range"), distStr, Modifier.weight(1f))
                 Spacer(modifier = Modifier.width(8.dp))
-                SpecChip("Avistado", "${record.seenCount}x", Modifier.weight(0.9f))
+                SpecChip(s("Avistado", "Sightings"), "${record.seenCount}x", Modifier.weight(0.9f))
             }
             Spacer(modifier = Modifier.height(8.dp))
             val posStr = if (record.lat != null && record.lon != null) {
                 String.format(Locale.US, "%.4f, %.4f", record.lat, record.lon)
-            } else "Sin posición CPR"
-            SpecChip("Posición", posStr, Modifier.fillMaxWidth())
+            } else s("Sin posición CPR", "No CPR position")
+            SpecChip(s("Posición", "Position"), posStr, Modifier.fillMaxWidth())
 
             if (spec != null && spec.cruiseKt > 0) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    SpecChip("Motores", spec.engines, Modifier.weight(1.4f))
+                    SpecChip(s("Motores", "Engines"), spec.engines, Modifier.weight(1.4f))
                     Spacer(modifier = Modifier.width(8.dp))
-                    SpecChip("Alcance", "${spec.rangeKm} km", Modifier.weight(1f))
+                    SpecChip(s("Alcance", "Range"), "${spec.rangeKm} km", Modifier.weight(1f))
                     Spacer(modifier = Modifier.width(8.dp))
-                    SpecChip("Envergadura", spec.wingspanM, Modifier.weight(1f))
+                    SpecChip(s("Envergadura", "Wingspan"), spec.wingspanM, Modifier.weight(1f))
                 }
             }
 
@@ -400,7 +403,7 @@ fun AircraftDetailSheet(
                         spotterRankTitle = spotterRankTitle
                     )
                     if (file == null) {
-                        Toast.makeText(context, "No se pudo generar la carta", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("No se pudo generar la carta", "Could not generate card"), Toast.LENGTH_SHORT).show()
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
@@ -408,7 +411,7 @@ fun AircraftDetailSheet(
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Compartir carta AvioDex")
+                Text(s("Compartir carta AvioDex", "Share AvioDex Card"))
             }
             Spacer(modifier = Modifier.height(22.dp))
         }

@@ -34,6 +34,7 @@ import com.aviodex.adsb.model.AircraftModelCatalog
 import com.aviodex.adsb.model.BleEvent
 import com.aviodex.adsb.model.BlePacketParser
 import com.aviodex.adsb.notify.NotificationHelper
+import com.aviodex.adsb.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,7 +80,7 @@ class AvioDexBleService : Service() {
         try {
             startForeground(
                 NotificationHelper.SERVICE_NOTIFICATION_ID,
-                NotificationHelper.buildServiceNotification(this, "Buscando Heltec V3 (AvioDex-V3)...")
+                NotificationHelper.buildServiceNotification(this, tr("Buscando Heltec V3 (AvioDex-V3)...", "Scanning Heltec V3 (AvioDex-V3)..."))
             )
         } catch (_: Exception) {
             repository.setConnectionState(BleConnectionState.MISSING_PERMISSION)
@@ -250,14 +251,14 @@ class AvioDexBleService : Service() {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 if (!hasConnectPermission()) return
                 repository.setConnectionState(BleConnectionState.CONNECTED)
-                updateForegroundText("Conectado a Heltec V3")
+                updateForegroundText(tr("Conectado a Heltec V3", "Connected to Heltec V3"))
                 if (!gatt.requestMtu(247)) {
                     gatt.discoverServices()
                 }
             } else {
                 closeGattSafely()
                 repository.setConnectionState(BleConnectionState.DISCONNECTED)
-                updateForegroundText("Reconectando con Heltec V3...")
+                updateForegroundText(tr("Reconectando con Heltec V3...", "Reconnecting to Heltec V3..."))
                 scheduleRetry()
             }
         }

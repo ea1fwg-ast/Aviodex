@@ -12,6 +12,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.os.CancellationSignal
+import com.aviodex.adsb.ui.tr
 
 object StationLocationHelper {
 
@@ -29,12 +30,12 @@ object StationLocationHelper {
         onError: (String) -> Unit
     ) {
         if (!hasLocationPermission(context)) {
-            onError("Permiso de ubicación no concedido")
+            onError(tr("Permiso de ubicación no concedido", "Location permission not granted"))
             return
         }
         val lm = context.getSystemService(LocationManager::class.java)
         if (lm == null) {
-            onError("Servicio de ubicación no disponible")
+            onError(tr("Servicio de ubicación no disponible", "Location service unavailable"))
             return
         }
 
@@ -50,7 +51,7 @@ object StationLocationHelper {
             if (lastBest != null) {
                 onResult(lastBest.latitude, lastBest.longitude)
             } else {
-                onError("Activa el GPS o introduce las coordenadas manualmente")
+                onError(tr("Activa el GPS o introduce las coordenadas manualmente", "Enable GPS or enter coordinates manually"))
             }
             return
         }
@@ -67,7 +68,7 @@ object StationLocationHelper {
                 if (fallback != null && fallback.latitude.isFinite() && fallback.longitude.isFinite()) {
                     onResult(fallback.latitude, fallback.longitude)
                 } else {
-                    onError("Sin señal GPS aún. Activa el GPS o introduce las coordenadas manualmente")
+                    onError(tr("Sin señal GPS aún. Activa el GPS o introduce las coordenadas manualmente", "No GPS fix yet. Enable GPS or enter coordinates manually"))
                 }
             }
         }
@@ -90,7 +91,7 @@ object StationLocationHelper {
                     if (fallback != null && fallback.latitude.isFinite() && fallback.longitude.isFinite()) {
                         onResult(fallback.latitude, fallback.longitude)
                     } else {
-                        onError("Activa el GPS o introduce las coordenadas manualmente")
+                        onError(tr("Activa el GPS o introduce las coordenadas manualmente", "Enable GPS or enter coordinates manually"))
                     }
                 }
             }
@@ -102,7 +103,7 @@ object StationLocationHelper {
                 if (fallback != null && fallback.latitude.isFinite() && fallback.longitude.isFinite()) {
                     onResult(fallback.latitude, fallback.longitude)
                 } else {
-                    onError("Activa el GPS o introduce las coordenadas manualmente")
+                    onError(tr("Activa el GPS o introduce las coordenadas manualmente", "Enable GPS or enter coordinates manually"))
                 }
             }
         }

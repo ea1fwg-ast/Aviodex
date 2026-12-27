@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.aviodex.adsb.ui.tr
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
@@ -153,23 +154,23 @@ object UpdateChecker {
         onVerifying: () -> Unit = {}
     ): Result<File> {
         if (!NetworkGate.isOpen()) {
-            return Result.failure(IllegalStateException("Puerta de red cerrada"))
+            return Result.failure(IllegalStateException(tr("Puerta de red cerrada", "Network gate closed")))
         }
         if (!update.apkDownloadUrl.startsWith(ALLOWED_DOWNLOAD_PREFIX)) {
-            return Result.failure(SecurityException("URL de descarga no permitida"))
+            return Result.failure(SecurityException(tr("URL de descarga no permitida", "Download URL not allowed")))
         }
 
         val updatesDir = File(context.cacheDir, UPDATES_SUBDIR)
         cleanupOldUpdates(context)
         if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-            return Result.failure(IOException("No se pudo crear caché temporal"))
+            return Result.failure(IOException(tr("No se pudo crear caché temporal", "Failed to create temporary cache")))
         }
 
         val tmpFile = File(updatesDir, "aviodex_update.apk.tmp")
         var finalFile: File? = null
         return try {
             val expectedHex = resolveExpectedSha256(update)
-                ?: return Result.failure(SecurityException("Falta suma SHA-256 de verificación"))
+                ?: return Result.failure(SecurityException(tr("Falta suma SHA-256 de verificación", "Missing SHA-256 verification checksum")))
 
             val conn = openAllowedHttps(update.apkDownloadUrl, connectTimeoutMs = 10_000, readTimeoutMs = 30_000)
             val digest = MessageDigest.getInstance("SHA-256")
@@ -221,7 +222,7 @@ object UpdateChecker {
             val actualHex = digest.digest().toHexLower()
             if (!actualHex.equals(expectedHex, ignoreCase = true)) {
                 tmpFile.delete()
-                return Result.failure(SecurityException("Error de integridad SHA-256"))
+                return Result.failure(SecurityException(tr("Error de integridad SHA-256", "SHA-256 integrity error")))
             }
 
             val safeVersion = update.latestVersion.replace(Regex("[^0-9A-Za-z._-]"), "_")
@@ -235,28 +236,28 @@ object UpdateChecker {
 
             val pm = context.packageManager
             val archiveInfo = getArchivePackageInfo(pm, target.absolutePath)
-                ?: return failAndDelete(target, "No se pudo leer el paquete APK")
+                ?: return failAndDelete(target, tr("No se pudo leer el paquete APK", "Failed to parse APK package"))
             if (archiveInfo.packageName != context.packageName) {
-                return failAndDelete(target, "El paquete APK no coincide con AvioDex")
+                return failAndDelete(target, tr("El paquete APK no coincide con AvioDex", "APK package does not match AvioDex"))
             }
 
             if (enforceVersionUpgrade) {
                 val installedInfo = getInstalledPackageInfo(pm, context.packageName, withSigning = false)
-                    ?: return failAndDelete(target, "No se pudo consultar la versión instalada")
+                    ?: return failAndDelete(target, tr("No se pudo consultar la versión instalada", "Failed to query installed version"))
                 val archiveCode = extractVersionCode(archiveInfo)
                 val installedCode = extractVersionCode(installedInfo)
                 if (archiveCode <= installedCode) {
-                    return failAndDelete(target, "Versión inválida o downgrade bloqueado ($archiveCode ≤ $installedCode)")
+                    return failAndDelete(target, tr("Versión inválida o downgrade bloqueado ($archiveCode ≤ $installedCode)", "Invalid version or downgrade blocked ($archiveCode ≤ $installedCode)"))
                 }
             }
 
             if (enforceSameSignature) {
                 val installedInfo = getInstalledPackageInfo(pm, context.packageName, withSigning = true)
-                    ?: return failAndDelete(target, "No se pudo consultar la firma instalada")
+                    ?: return failAndDelete(target, tr("No se pudo consultar la firma instalada", "Failed to query installed signature"))
                 val installedSigners = extractSignerSha256Set(installedInfo)
                 val archiveSigners = extractSignerSha256Set(archiveInfo)
                 if (installedSigners.isEmpty() || archiveSigners.isEmpty() || installedSigners != archiveSigners) {
-                    return failAndDelete(target, "La firma digital del APK no coincide con la app instalada")
+                    return failAndDelete(target, tr("La firma digital del APK no coincide con la app instalada", "APK signing certificate does not match installed app"))
                 }
             }
 

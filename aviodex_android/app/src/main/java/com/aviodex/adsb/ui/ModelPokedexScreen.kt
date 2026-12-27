@@ -59,16 +59,18 @@ import com.aviodex.adsb.model.AircraftModelSpec
 import com.aviodex.adsb.model.AircraftRecord
 import com.aviodex.adsb.model.Rarity
 
-private enum class ModelFilter(val label: String) {
-    ALL("Todos"),
-    WATCHLIST("★ Watchlist"),
-    CAUGHT("Cazados"),
-    MISSING("Faltantes"),
-    COMMON("Común"),
-    UNCOMMON("Poco común"),
-    RARE("Raro"),
-    EPIC("Épico"),
-    LEGENDARY("Legendario")
+private enum class ModelFilter(val labelEs: String, val labelEn: String) {
+    ALL("Todos", "All"),
+    WATCHLIST("★ Watchlist", "★ Watchlist"),
+    CAUGHT("Cazados", "Caught"),
+    MISSING("Faltantes", "Missing"),
+    COMMON("Común", "Common"),
+    UNCOMMON("Poco común", "Uncommon"),
+    RARE("Raro", "Rare"),
+    EPIC("Épico", "Epic"),
+    LEGENDARY("Legendario", "Legendary");
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelEs
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,7 +119,7 @@ fun ModelPokedexScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Colección de Modelos",
+                        text = s("Colección de Modelos", "Model Collection"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -140,6 +142,7 @@ fun ModelPokedexScreen(
             }
         }
 
+        val lang = LocalAppLang.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,7 +154,7 @@ fun ModelPokedexScreen(
                 FilterChip(
                     selected = filter == f,
                     onClick = { filter = f },
-                    label = { Text(f.label) }
+                    label = { Text(f.labelFor(lang)) }
                 )
             }
         }
@@ -309,6 +312,7 @@ private fun ModelDetailSheetContent(
     onToggleWatchlist: () -> Unit,
     onSelectAircraft: (AircraftRecord) -> Unit
 ) {
+    val lang = LocalAppLang.current
     val context = LocalContext.current
     val isCaught = caughtAircraft.isNotEmpty()
     val rarityColor = Color(spec.rarity.colorHex)
@@ -341,7 +345,7 @@ private fun ModelDetailSheetContent(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${spec.manufacturer} · Código ICAO ${spec.typeCode}",
+                    text = "${spec.manufacturer} · ${s("Código ICAO", "ICAO Code")} ${spec.typeCode}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFF94A3B8)
                 )
@@ -353,20 +357,20 @@ private fun ModelDetailSheetContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            SpecChip("Motores", spec.engines, Modifier.weight(1f))
+            SpecChip(s("Motores", "Engines"), spec.engines, Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))
-            SpecChip("Crucero", if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—", Modifier.weight(1f))
+            SpecChip(s("Crucero", "Cruise"), if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—", Modifier.weight(1f))
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            SpecChip("Alcance", if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—", Modifier.weight(1f))
+            SpecChip(s("Alcance", "Range"), if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—", Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))
-            SpecChip("Envergadura", spec.wingspanM, Modifier.weight(1f))
+            SpecChip(s("Envergadura", "Wingspan"), spec.wingspanM, Modifier.weight(1f))
             Spacer(modifier = Modifier.width(8.dp))
-            SpecChip("Capacidad", spec.pax, Modifier.weight(1f))
+            SpecChip(s("Capacidad", "Capacity"), spec.paxFor(lang), Modifier.weight(1f))
         }
         Spacer(modifier = Modifier.height(12.dp))
         Row(
@@ -384,7 +388,7 @@ private fun ModelDetailSheetContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isWatched) "En Watchlist" else "Watchlist")
+                Text(if (isWatched) s("En Watchlist", "On Watchlist") else "Watchlist")
             }
             Button(
                 onClick = {
@@ -396,7 +400,7 @@ private fun ModelDetailSheetContent(
                         spotterRankTitle = spotterRankTitle
                     )
                     if (file == null) {
-                        Toast.makeText(context, "No se pudo generar la carta", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("No se pudo generar la carta", "Could not generate card"), Toast.LENGTH_SHORT).show()
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
@@ -404,19 +408,22 @@ private fun ModelDetailSheetContent(
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Compartir carta")
+                Text(s("Compartir carta", "Share card"))
             }
         }
         Spacer(modifier = Modifier.height(14.dp))
         if (caughtAircraft.isEmpty()) {
             Text(
-                text = "Aún no has capturado ningún ${spec.typeCode}. ¡Te avisaremos cuando pase uno cerca!",
+                text = s(
+                    "Aún no has capturado ningún ${spec.typeCode}. ¡Te avisaremos cuando pase uno cerca!",
+                    "You haven't caught a ${spec.typeCode} yet. We'll alert you when one flies nearby!"
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF94A3B8)
             )
         } else {
             Text(
-                text = "Capturados (${caughtAircraft.size})",
+                text = "${s("Capturados", "Caught")} (${caughtAircraft.size})",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -440,7 +447,7 @@ private fun ModelDetailSheetContent(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = ac.operatorName.ifEmpty { "Visto ${ac.seenCount}x" },
+                            text = ac.operatorName.ifEmpty { "${s("Visto", "Seen")} ${ac.seenCount}x" },
                             color = Color(0xFF94A3B8),
                             style = MaterialTheme.typography.bodySmall
                         )

@@ -40,7 +40,11 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
 
 ---
 
-## 2. App Android AvioDex v2.7.2 (`aviodex_android/`)
+## 2. App Android AvioDex v2.8.0 (`aviodex_android/`)
+
+- **Modo bilingüe instantáneo (`ES / EN` sin reinicio):**
+  - Selector rápido **`ES` / `EN`** en la barra superior y selector **`Idioma / Language`** en **Récords → Perfil y Medallas** con cambio instantáneo en vivo (sin reiniciar la app ni cortar BLE) y persistencia en `station.json` (por defecto según idioma del sistema).
+  - Traducción completa de todas las pantallas, diálogos, **25 niveles de spotter**, **56 medallas**, etiquetas de rareza, notificaciones, avisos y **Cartas Coleccionables PNG**.
 
 - **Radar táctico (Mapa offline + Polar):**
   - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
@@ -80,7 +84,7 @@ Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **109
    - **Radar:** alterna entre **Mapa** offline y **Polar** (25–200 km), activa **Estelas** por altitud, **Cobertura** 360° de tu antena o cambia el detalle de etiquetas (`Std`, `Full`, `Min`). Los avisos rojos superiores destacan emergencias `7700`/`7600`/`7500`.
    - **Vivo:** lista en tiempo real de las aeronaves recibidas con tasa de ascenso/descenso (`▲`/`▼`), distancia y expiración automática tras `90 s` sin tramas (ajustable entre `60s / 90s / 180s / 300s`), desapareciendo también del **Radar** pero conservándose en la **Pokédex**.
    - **Pokédex:** consulta los **114 modelos** (marca objetivos con `★ Watchlist`) o busca aviones concretos; desde cualquier ficha pulsa **Compartir carta AvioDex** para exportar una tarjeta PNG sin coordenadas privadas.
-   - **Récords:** revisa tu **Rango de Spotter** y **20 Medallas**, ajusta las coordenadas de tu estación para medir distancias reales, reinicia la rosa de cobertura o consulta el **Hall de la Fama** y los **Top 5**.
+   - **Récords:** revisa tu **Rango de Spotter** (25 niveles) y **56 Medallas**, cambia el **Idioma (`ES · Español` / `EN · English`)**, ajusta las coordenadas de tu estación para medir distancias reales, reinicia la rosa de cobertura o consulta el **Hall de la Fama** y los **Top 5**.
 
 ---
 

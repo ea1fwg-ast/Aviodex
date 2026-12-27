@@ -58,25 +58,29 @@ import com.aviodex.adsb.model.SpotterProfile
 import com.aviodex.adsb.model.SpotterProgression
 import java.util.Locale
 
-private enum class RankingCategory(val label: String) {
-    DISTANCE("Distancia"),
-    ALTITUDE("Altitud"),
-    SPEED("Velocidad"),
-    ROUTES("Rutas"),
-    AIRPORTS("Aeropuertos"),
-    COUNTRIES("Países"),
-    OPERATORS("Aerolíneas")
+private enum class RankingCategory(val label: String, val labelEn: String) {
+    DISTANCE("Distancia", "Distance"),
+    ALTITUDE("Altitud", "Altitude"),
+    SPEED("Velocidad", "Speed"),
+    ROUTES("Rutas", "Routes"),
+    AIRPORTS("Aeropuertos", "Airports"),
+    COUNTRIES("Países", "Countries"),
+    OPERATORS("Aerolíneas", "Airlines");
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
 }
 
-private enum class BadgeFilter(val label: String) {
-    ALL("Todas"),
-    UNLOCKED("Conseguidas"),
-    LOCKED("Pendientes"),
-    FLEET("Flota"),
-    MODELS("Modelos"),
-    RADAR("Radar"),
-    ROUTES_WORLD("Rutas y Mundo"),
-    SPECIAL("Especiales")
+private enum class BadgeFilter(val label: String, val labelEn: String) {
+    ALL("Todas", "All"),
+    UNLOCKED("Conseguidas", "Unlocked"),
+    LOCKED("Pendientes", "Locked"),
+    FLEET("Flota", "Fleet"),
+    MODELS("Modelos", "Models"),
+    RADAR("Radar", "Radar"),
+    ROUTES_WORLD("Rutas y Mundo", "Routes & World"),
+    SPECIAL("Especiales", "Special");
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
 }
 
 @Composable
@@ -86,8 +90,10 @@ fun RankingsScreen(
     onUpdateStation: (Double, Double) -> Unit,
     onRequestGpsStation: () -> Unit = {},
     onResetCoverage: () -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onSelectAircraft: (AircraftRecord) -> Unit
 ) {
+    val lang = LocalAppLang.current
     var subTab by remember { mutableIntStateOf(0) } // 0 = Perfil y Medallas, 1 = Hall of Fame y Top 5
     var category by remember { mutableStateOf(RankingCategory.DISTANCE) }
     var showStationDialog by remember { mutableStateOf(false) }
@@ -97,14 +103,16 @@ fun RankingsScreen(
         state.caughtModelTypes,
         state.coverageSectorsKm,
         state.discoveredRoutes,
-        state.discoveredAirports
+        state.discoveredAirports,
+        state.language
     ) {
         SpotterProgression.compute(
             pokedex = state.pokedex,
             caughtModelTypes = state.caughtModelTypes,
             coverageSectorsKm = state.coverageSectorsKm,
             discoveredRoutes = state.discoveredRoutes,
-            discoveredAirports = state.discoveredAirports
+            discoveredAirports = state.discoveredAirports,
+            lang = state.language
         )
     }
 
@@ -132,12 +140,19 @@ fun RankingsScreen(
             FilterChip(
                 selected = subTab == 0,
                 onClick = { subTab = 0 },
-                label = { Text("Perfil y Medallas (${profile.unlockedBadgeCount}/${profile.badges.size})") }
+                label = {
+                    Text(
+                        s(
+                            "Perfil y Medallas (${profile.unlockedBadgeCount}/${profile.badges.size})",
+                            "Profile & Badges (${profile.unlockedBadgeCount}/${profile.badges.size})"
+                        )
+                    )
+                }
             )
             FilterChip(
                 selected = subTab == 1,
                 onClick = { subTab = 1 },
-                label = { Text("Hall of Fame y Top 5") }
+                label = { Text(s("Hall of Fame y Top 5", "Hall of Fame & Top 5")) }
             )
         }
 
@@ -146,7 +161,9 @@ fun RankingsScreen(
                 profile = profile,
                 modelsCaught = state.caughtModelTypes.size,
                 totalModels = AircraftModelCatalog.models.size,
-                aircraftCaught = state.pokedex.size
+                aircraftCaught = state.pokedex.size,
+                language = state.language,
+                onSelectLanguage = onSelectLanguage
             )
         } else {
         // Station coordinates + antenna coverage card
@@ -169,7 +186,7 @@ fun RankingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Mi estación (para distancias)",
+                            s("Mi estación (para distancias)", "My station (for distances)"),
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(0xFFCBD5E1)
                         )
@@ -181,7 +198,7 @@ fun RankingsScreen(
                         )
                     }
                     OutlinedButton(onClick = { showStationDialog = true }) {
-                        Text("Cambiar")
+                        Text(s("Cambiar", "Change"))
                     }
                 }
                 Row(
@@ -190,19 +207,24 @@ fun RankingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = String.format(Locale.US, "Cobertura antena: %.1f km · %d/36 sectores", maxSectorKm, activeSectors),
+                        text = String.format(
+                            Locale.US,
+                            tr("Cobertura antena: %.1f km · %d/36 sectores", "Antenna coverage: %.1f km · %d/36 sectors", lang),
+                            maxSectorKm,
+                            activeSectors
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF22D3EE)
                     )
                     TextButton(onClick = onResetCoverage) {
-                        Text("Reiniciar cobertura")
+                        Text(s("Reiniciar cobertura", "Reset coverage"))
                     }
                 }
             }
         }
 
         Text(
-            "Hall de la Fama",
+            s("Hall de la Fama", "Hall of Fame"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
@@ -210,7 +232,7 @@ fun RankingsScreen(
         // 2x3 Hall of Fame Grid
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RecordHighlightCard(
-                title = "Más lejano",
+                title = s("Más lejano", "Farthest"),
                 value = farthest?.maxDistanceKm?.let { String.format(Locale.US, "%.1f km", it) } ?: "—",
                 record = farthest,
                 modelPhotoPaths = state.modelPhotoPaths,
@@ -219,7 +241,7 @@ fun RankingsScreen(
                 onClick = { farthest?.let(onSelectAircraft) }
             )
             RecordHighlightCard(
-                title = "Más alto",
+                title = s("Más alto", "Highest"),
                 value = highest?.maxAltFt?.let { "${it} ft" } ?: "—",
                 record = highest,
                 modelPhotoPaths = state.modelPhotoPaths,
@@ -230,7 +252,7 @@ fun RankingsScreen(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             RecordHighlightCard(
-                title = "Más bajo",
+                title = s("Más bajo", "Lowest"),
                 value = lowest?.minAltFt?.let { "${it} ft" } ?: "—",
                 record = lowest,
                 modelPhotoPaths = state.modelPhotoPaths,
@@ -239,7 +261,7 @@ fun RankingsScreen(
                 onClick = { lowest?.let(onSelectAircraft) }
             )
             RecordHighlightCard(
-                title = "Más rápido",
+                title = s("Más rápido", "Fastest"),
                 value = fastest?.maxSpeedKt?.let { "${it} kt" } ?: "—",
                 record = fastest,
                 modelPhotoPaths = state.modelPhotoPaths,
@@ -251,8 +273,8 @@ fun RankingsScreen(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val rarestSpec = rarest?.let { AircraftModelCatalog.lookup(it.typeCode) }
             RecordHighlightCard(
-                title = "Más raro",
-                value = rarestSpec?.rarity?.label ?: "—",
+                title = s("Más raro", "Rarest"),
+                value = rarestSpec?.rarity?.labelFor(lang) ?: "—",
                 record = rarest,
                 modelPhotoPaths = state.modelPhotoPaths,
                 accent = rarestSpec?.let { Color(it.rarity.colorHex) } ?: Color(0xFFFB7185),
@@ -260,7 +282,7 @@ fun RankingsScreen(
                 onClick = { rarest?.let(onSelectAircraft) }
             )
             RecordHighlightCard(
-                title = "Más avistado",
+                title = s("Más avistado", "Most seen"),
                 value = mostSeen?.let { "${it.seenCount}x" } ?: "—",
                 record = mostSeen,
                 modelPhotoPaths = state.modelPhotoPaths,
@@ -287,7 +309,7 @@ fun RankingsScreen(
                 FilterChip(
                     selected = category == cat,
                     onClick = { category = cat },
-                    label = { Text(cat.label) }
+                    label = { Text(cat.labelFor(lang)) }
                 )
             }
         }
@@ -297,7 +319,7 @@ fun RankingsScreen(
                 val top = list.filter { it.maxDistanceKm != null }
                     .sortedByDescending { it.maxDistanceKm ?: 0.0 }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Aún no hay aviones con posición CPR")
+                if (top.isEmpty()) EmptyRankText(s("Aún no hay aviones con posición CPR", "No aircraft with CPR position yet"))
                 top.forEachIndexed { idx, ac ->
                     RankAircraftRow(
                         rank = idx + 1,
@@ -312,7 +334,7 @@ fun RankingsScreen(
                 val top = list.filter { it.maxAltFt != null }
                     .sortedByDescending { it.maxAltFt ?: 0 }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Aún no hay datos de altitud")
+                if (top.isEmpty()) EmptyRankText(s("Aún no hay datos de altitud", "No altitude data yet"))
                 top.forEachIndexed { idx, ac ->
                     RankAircraftRow(
                         rank = idx + 1,
@@ -327,7 +349,7 @@ fun RankingsScreen(
                 val top = list.filter { it.maxSpeedKt != null }
                     .sortedByDescending { it.maxSpeedKt ?: 0 }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Aún no hay datos de velocidad (TC19)")
+                if (top.isEmpty()) EmptyRankText(s("Aún no hay datos de velocidad (TC19)", "No speed data yet (TC19)"))
                 top.forEachIndexed { idx, ac ->
                     RankAircraftRow(
                         rank = idx + 1,
@@ -342,7 +364,7 @@ fun RankingsScreen(
                 val top = state.routeCounts.entries
                     .sortedByDescending { it.value }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Aún no hay rutas descubiertas")
+                if (top.isEmpty()) EmptyRankText(s("Aún no hay rutas descubiertas", "No routes discovered yet"))
                 top.forEachIndexed { idx, (route, count) ->
                     RankStatRow(rank = idx + 1, title = route, value = "${count}x")
                 }
@@ -351,7 +373,7 @@ fun RankingsScreen(
                 val top = state.discoveredAirports.entries
                     .sortedByDescending { it.value }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Aún no hay aeropuertos registrados")
+                if (top.isEmpty()) EmptyRankText(s("Aún no hay aeropuertos registrados", "No airports recorded yet"))
                 top.forEachIndexed { idx, (iata, count) ->
                     val name = state.airportNames[iata]?.let { " · $it" } ?: ""
                     RankStatRow(rank = idx + 1, title = "$iata$name", value = "${count}x")
@@ -364,9 +386,13 @@ fun RankingsScreen(
                     .entries
                     .sortedByDescending { it.value }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Sin países registrados aún")
+                if (top.isEmpty()) EmptyRankText(s("Sin países registrados aún", "No countries recorded yet"))
                 top.forEachIndexed { idx, (cc, count) ->
-                    RankStatRow(rank = idx + 1, title = "País $cc", value = "$count avión(es)")
+                    RankStatRow(
+                        rank = idx + 1,
+                        title = tr("País $cc", "Country $cc", lang),
+                        value = if (lang == AppLanguage.EN) "$count aircraft" else "$count avión(es)"
+                    )
                 }
             }
             RankingCategory.OPERATORS -> {
@@ -376,9 +402,13 @@ fun RankingsScreen(
                     .entries
                     .sortedByDescending { it.value }
                     .take(5)
-                if (top.isEmpty()) EmptyRankText("Sincroniza para identificar aerolíneas")
+                if (top.isEmpty()) EmptyRankText(s("Sincroniza para identificar aerolíneas", "Sync to identify airlines"))
                 top.forEachIndexed { idx, (op, count) ->
-                    RankStatRow(rank = idx + 1, title = op, value = "$count avión(es)")
+                    RankStatRow(
+                        rank = idx + 1,
+                        title = op,
+                        value = if (lang == AppLanguage.EN) "$count aircraft" else "$count avión(es)"
+                    )
                 }
             }
         }
@@ -459,7 +489,7 @@ private fun RecordHighlightCard(
                     }
                 }
             } else {
-                Text("Sin datos aún", style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+                Text(s("Sin datos aún", "No data yet"), style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
             }
         }
     }
@@ -573,17 +603,21 @@ fun StationSetupDialog(
     onSaveManual: (Double, Double) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val lang = LocalAppLang.current
     var latText by remember { mutableStateOf("") }
     var lonText by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Ubicación de tu estación") },
+        title = { Text(s("Ubicación de tu estación", "Your station location")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "AvioDex usa la ubicación de tu antena para calcular distancias (km), cobertura 360° y centrar el radar. Todo queda guardado solo en tu móvil.",
+                    s(
+                        "AvioDex usa la ubicación de tu antena para calcular distancias (km), cobertura 360° y centrar el radar. Todo queda guardado solo en tu móvil.",
+                        "AvioDex uses your antenna location to calculate distances (km), 360° coverage, and center the radar. Everything stays stored locally on your device."
+                    ),
                     style = MaterialTheme.typography.bodySmall
                 )
                 Button(
@@ -593,18 +627,21 @@ fun StationSetupDialog(
                 ) {
                     Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (gpsLocating) "Obteniendo GPS..." else "Usar GPS del dispositivo")
+                    Text(
+                        if (gpsLocating) s("Obteniendo GPS...", "Acquiring GPS...")
+                        else s("Usar GPS del dispositivo", "Use device GPS")
+                    )
                 }
                 OutlinedTextField(
                     value = latText,
                     onValueChange = { latText = it.take(12) },
-                    label = { Text("Latitud manual (ej. 43.3619)") },
+                    label = { Text(s("Latitud manual (ej. 43.3619)", "Manual latitude (e.g. 43.3619)")) },
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = lonText,
                     onValueChange = { lonText = it.take(12) },
-                    label = { Text("Longitud manual (ej. -5.8494)") },
+                    label = { Text(s("Longitud manual (ej. -5.8494)", "Manual longitude (e.g. -5.8494)")) },
                     singleLine = true
                 )
                 if (errorMsg != null) {
@@ -617,16 +654,16 @@ fun StationSetupDialog(
                 val lat = latText.trim().replace(',', '.').toDoubleOrNull()
                 val lon = lonText.trim().replace(',', '.').toDoubleOrNull()
                 if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
-                    errorMsg = "Introduce coordenadas válidas o pulsa Usar GPS"
+                    errorMsg = tr("Introduce coordenadas válidas o pulsa Usar GPS", "Enter valid coordinates or tap Use GPS", lang)
                 } else {
                     onSaveManual(lat, lon)
                 }
             }) {
-                Text("Guardar coordenadas")
+                Text(s("Guardar coordenadas", "Save coordinates"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Más tarde") }
+            TextButton(onClick = onDismiss) { Text(s("Más tarde", "Later")) }
         }
     )
 }
@@ -640,6 +677,7 @@ private fun StationEditDialog(
     onDismiss: () -> Unit,
     onSave: (Double, Double) -> Unit
 ) {
+    val lang = LocalAppLang.current
     var latText by remember { mutableStateOf(String.format(Locale.US, "%.4f", initialLat)) }
     var lonText by remember { mutableStateOf(String.format(Locale.US, "%.4f", initialLon)) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -651,11 +689,14 @@ private fun StationEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Coordenadas de mi estación") },
+        title = { Text(s("Coordenadas de mi estación", "My station coordinates")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Puedes obtener tu ubicación actual mediante GPS o introducir las coordenadas manualmente.",
+                    s(
+                        "Puedes obtener tu ubicación actual mediante GPS o introducir las coordenadas manualmente.",
+                        "You can get your current location via GPS or enter the coordinates manually."
+                    ),
                     style = MaterialTheme.typography.bodySmall
                 )
                 Button(
@@ -665,18 +706,21 @@ private fun StationEditDialog(
                 ) {
                     Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (gpsLocating) "Obteniendo GPS..." else "Usar GPS del dispositivo")
+                    Text(
+                        if (gpsLocating) s("Obteniendo GPS...", "Acquiring GPS...")
+                        else s("Usar GPS del dispositivo", "Use device GPS")
+                    )
                 }
                 OutlinedTextField(
                     value = latText,
                     onValueChange = { latText = it.take(12) },
-                    label = { Text("Latitud (-90 a 90)") },
+                    label = { Text(s("Latitud (-90 a 90)", "Latitude (-90 to 90)")) },
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = lonText,
                     onValueChange = { lonText = it.take(12) },
-                    label = { Text("Longitud (-180 a 180)") },
+                    label = { Text(s("Longitud (-180 a 180)", "Longitude (-180 to 180)")) },
                     singleLine = true
                 )
                 if (errorMsg != null) {
@@ -689,16 +733,16 @@ private fun StationEditDialog(
                 val lat = latText.trim().replace(',', '.').toDoubleOrNull()
                 val lon = lonText.trim().replace(',', '.').toDoubleOrNull()
                 if (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
-                    errorMsg = "Introduce coordenadas válidas"
+                    errorMsg = tr("Introduce coordenadas válidas", "Enter valid coordinates", lang)
                 } else {
                     onSave(lat, lon)
                 }
             }) {
-                Text("Guardar")
+                Text(s("Guardar", "Save"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar") }
+            TextButton(onClick = onDismiss) { Text(s("Cancelar", "Cancel")) }
         }
     )
 }
@@ -708,8 +752,11 @@ private fun SpotterProfileSection(
     profile: SpotterProfile,
     modelsCaught: Int,
     totalModels: Int,
-    aircraftCaught: Int
+    aircraftCaught: Int,
+    language: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
 ) {
+    val lang = LocalAppLang.current
     val nextXp = profile.rank.nextLevelXp
     val frac = if (nextXp != null) {
         (profile.xpInLevel.toFloat() / profile.xpNeededForNext.toFloat()).coerceIn(0f, 1f)
@@ -727,13 +774,16 @@ private fun SpotterProfileSection(
             ) {
                 Column {
                     Text(
-                        text = "Nivel ${profile.rank.level}/${profile.maxLevel} · ${profile.rank.title}",
+                        text = s(
+                            "Nivel ${profile.rank.level}/${profile.maxLevel} · ${profile.rank.title}",
+                            "Level ${profile.rank.level}/${profile.maxLevel} · ${profile.rank.title}"
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFFBBF24)
                     )
                     Text(
-                        text = "${profile.xp} XP totales",
+                        text = s("${profile.xp} XP totales", "${profile.xp} total XP"),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF94A3B8)
                     )
@@ -743,7 +793,10 @@ private fun SpotterProfileSection(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "${profile.unlockedBadgeCount}/${profile.badges.size} medallas",
+                        text = s(
+                            "${profile.unlockedBadgeCount}/${profile.badges.size} medallas",
+                            "${profile.unlockedBadgeCount}/${profile.badges.size} badges"
+                        ),
                         color = Color(0xFF38BDF8),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -765,14 +818,50 @@ private fun SpotterProfileSection(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (nextXp != null) "Siguiente nivel: ${profile.xp}/${nextXp} XP" else "Rango máximo alcanzado",
+                    text = if (nextXp != null) {
+                        s("Siguiente nivel: ${profile.xp}/${nextXp} XP", "Next level: ${profile.xp}/${nextXp} XP")
+                    } else {
+                        s("Rango máximo alcanzado", "Max rank reached")
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF94A3B8)
                 )
                 Text(
-                    text = "$modelsCaught/$totalModels mod · $aircraftCaught av",
+                    text = s("$modelsCaught/$totalModels mod · $aircraftCaught av", "$modelsCaught/$totalModels mod · $aircraftCaught ac"),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF34D399)
+                )
+            }
+        }
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF132238)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = s("Idioma / Language", "Language / Idioma"),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFCBD5E1)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = language == AppLanguage.ES,
+                    onClick = { onSelectLanguage(AppLanguage.ES) },
+                    label = { Text("ES · Español") }
+                )
+                FilterChip(
+                    selected = language == AppLanguage.EN,
+                    onClick = { onSelectLanguage(AppLanguage.EN) },
+                    label = { Text("EN · English") }
                 )
             }
         }
@@ -800,12 +889,12 @@ private fun SpotterProfileSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            "Medallas y Logros",
+            s("Medallas y Logros", "Badges & Achievements"),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
         Text(
-            "${filteredBadges.size} mostradas",
+            s("${filteredBadges.size} mostradas", "${filteredBadges.size} shown"),
             style = MaterialTheme.typography.labelSmall,
             color = Color(0xFF94A3B8)
         )
@@ -821,13 +910,13 @@ private fun SpotterProfileSection(
             FilterChip(
                 selected = badgeFilter == f,
                 onClick = { badgeFilter = f },
-                label = { Text(f.label) }
+                label = { Text(f.labelFor(lang)) }
             )
         }
     }
 
     if (filteredBadges.isEmpty()) {
-        EmptyRankText("Sin medallas en este filtro")
+        EmptyRankText(s("Sin medallas en este filtro", "No badges in this filter"))
     } else {
         filteredBadges.chunked(2).forEach { pair ->
             Row(
@@ -847,6 +936,7 @@ private fun SpotterProfileSection(
 
 @Composable
 private fun SpotterBadgeCard(badge: SpotterBadge, modifier: Modifier = Modifier) {
+    val lang = LocalAppLang.current
     val accent = Color(badge.accentHex)
     Card(
         modifier = modifier,
@@ -890,7 +980,7 @@ private fun SpotterBadgeCard(badge: SpotterBadge, modifier: Modifier = Modifier)
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "+${badge.xpReward} XP · ${badge.category.label}",
+                text = "+${badge.xpReward} XP · ${badge.category.labelFor(lang)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (badge.unlocked) accent else Color(0xFF94A3B8)
             )

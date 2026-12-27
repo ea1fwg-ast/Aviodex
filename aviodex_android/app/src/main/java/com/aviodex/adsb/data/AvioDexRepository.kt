@@ -9,6 +9,8 @@ import com.aviodex.adsb.model.Rarity
 import com.aviodex.adsb.model.SpotterBadge
 import com.aviodex.adsb.model.SpotterProgression
 import com.aviodex.adsb.model.SpotterRank
+import com.aviodex.adsb.ui.AppLanguage
+import com.aviodex.adsb.ui.AppLocale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,7 @@ data class AvioDexUiState(
     val stationConfigured: Boolean = false,
     val liveTimeoutSec: Int = 90,
     val liveNetworkEnabled: Boolean = true,
+    val language: AppLanguage = AppLanguage.ES,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
     val watchlistModels: Set<String> = emptySet(),
     val discoveredRoutes: Set<String> = emptySet(),
@@ -89,6 +92,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private var stationCustom = false
     private var liveTimeoutSec = 90
     private var liveNetworkEnabled = true
+    private var appLanguage = AppLanguage.fromCode(null)
 
     private var notifiedLevel = 1
     private val notifiedBadgeIds = LinkedHashSet<String>()
@@ -161,6 +165,16 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             liveNetworkEnabled = enabled
             saveStationLocked()
             NetworkGate.setLiveMode(enabled)
+            emitStateLocked()
+        }
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        synchronized(lock) {
+            if (appLanguage == lang) return
+            appLanguage = lang
+            AppLocale.current = lang
+            saveStationLocked()
             emitStateLocked()
         }
     }
@@ -651,6 +665,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             stationConfigured = stationCustom,
             liveTimeoutSec = liveTimeoutSec,
             liveNetworkEnabled = liveNetworkEnabled,
+            language = appLanguage,
             coverageSectorsKm = coverageSectors.toList(),
             watchlistModels = watchlistModels.toSet(),
             discoveredRoutes = routeCounts.keys.toSet(),
@@ -806,7 +821,10 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     }
 
     private fun loadStation() {
-        if (!stationFile.exists()) return
+        if (!stationFile.exists()) {
+            AppLocale.current = appLanguage
+            return
+        }
         try {
             val o = JSONObject(stationFile.readText(Charsets.UTF_8))
             val lat = o.optDouble("lat", Double.NaN)
@@ -818,7 +836,10 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             }
             liveTimeoutSec = o.optInt("liveTimeoutSec", 90).coerceIn(30, 600)
             liveNetworkEnabled = o.optBoolean("liveNetworkEnabled", true)
+            appLanguage = AppLanguage.fromCode(if (o.has("lang")) o.optString("lang", "") else null)
+            AppLocale.current = appLanguage
         } catch (_: Exception) {
+            AppLocale.current = appLanguage
         }
     }
 
@@ -830,6 +851,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 put("custom", stationCustom)
                 put("liveTimeoutSec", liveTimeoutSec)
                 put("liveNetworkEnabled", liveNetworkEnabled)
+                put("lang", appLanguage.code)
             }
             val tmp = File(appContext.filesDir, "station.json.tmp")
             tmp.writeText(o.toString(), Charsets.UTF_8)

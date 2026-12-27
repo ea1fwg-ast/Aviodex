@@ -75,10 +75,12 @@ import kotlin.math.pow
 import kotlin.math.sinh
 import kotlin.math.tan
 
-private enum class RadarLabelMode(val label: String) {
-    STD("Etq: Std"),
-    FULL("Etq: Full"),
-    MIN("Etq: Min");
+private enum class RadarLabelMode(val labelEs: String, val labelEn: String) {
+    STD("Etq: Std", "Lbl: Std"),
+    FULL("Etq: Full", "Lbl: Full"),
+    MIN("Etq: Min", "Lbl: Min");
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else labelEs
 
     fun next(): RadarLabelMode = when (this) {
         STD -> FULL
@@ -142,7 +144,7 @@ fun RadarScreen(
                     val emgTitle = emergencyAircraft.callsign.ifEmpty { emergencyAircraft.icao }
                     val altStr = emergencyAircraft.lastAltFt?.let { " · $it ft" } ?: ""
                     Text(
-                        text = "EMERGENCIA ${emergencyAircraft.emergencyCode} · $emgTitle$altStr",
+                        text = "${s("EMERGENCIA", "EMERGENCY")} ${emergencyAircraft.emergencyCode} · $emgTitle$altStr",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.labelMedium
@@ -151,6 +153,7 @@ fun RadarScreen(
             }
         }
 
+        val lang = LocalAppLang.current
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,7 +164,7 @@ fun RadarScreen(
             FilterChip(
                 selected = mapMode,
                 onClick = { mapMode = true },
-                label = { Text("Mapa", maxLines = 1) }
+                label = { Text(s("Mapa", "Map"), maxLines = 1) }
             )
             FilterChip(
                 selected = !mapMode,
@@ -171,17 +174,17 @@ fun RadarScreen(
             FilterChip(
                 selected = showRoutes,
                 onClick = { showRoutes = !showRoutes },
-                label = { Text("Rutas", maxLines = 1) }
+                label = { Text(s("Rutas", "Routes"), maxLines = 1) }
             )
             FilterChip(
                 selected = showCoverage,
                 onClick = { showCoverage = !showCoverage },
-                label = { Text("Cobertura", maxLines = 1) }
+                label = { Text(s("Cobertura", "Coverage"), maxLines = 1) }
             )
             FilterChip(
                 selected = labelMode != RadarLabelMode.MIN,
                 onClick = { labelMode = labelMode.next() },
-                label = { Text(labelMode.label, maxLines = 1) }
+                label = { Text(labelMode.labelFor(lang), maxLines = 1) }
             )
         }
 
@@ -252,7 +255,7 @@ fun RadarScreen(
                                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Genérica",
+                                    text = s("Genérica", "Generic"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
@@ -303,7 +306,7 @@ fun RadarScreen(
                         }
                         val altStr = selected.lastAltFt?.let { "${it} ft" } ?: "Alt —"
                         val gsStr = selected.groundSpeedKt?.let { "${it} kt" } ?: "GS —"
-                        val trkStr = selected.trackDeg?.let { "${it}°" } ?: "Rumbo —"
+                        val trkStr = selected.trackDeg?.let { "${it}°" } ?: s("Rumbo —", "Hdg —")
                         val vrStr = selected.verticalRateFpm?.let { vr ->
                             when {
                                 vr >= 200 -> " · ▲+${vr}"
@@ -323,7 +326,10 @@ fun RadarScreen(
             }
         } else if (unpositionedCount > 0) {
             Text(
-                text = "$unpositionedCount avión(es) en vivo sin coordenadas CPR aún",
+                text = s(
+                    "$unpositionedCount avión(es) en vivo sin coordenadas CPR aún",
+                    "$unpositionedCount live aircraft without CPR coordinates yet"
+                ),
                 color = Color(0xFFE2E8F0),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(4.dp)
@@ -624,9 +630,9 @@ private fun OfflineMapView(
         if (positioned.isEmpty()) {
             Text(
                 text = if (liveFeed.isEmpty()) {
-                    "Mapa offline listo · Esperando tramas ADS-B..."
+                    s("Mapa offline listo · Esperando tramas ADS-B...", "Offline map ready · Waiting for ADS-B frames...")
                 } else {
-                    "Recibiendo ${liveFeed.size} avión(es); esperando posición CPR..."
+                    s("Recibiendo ${liveFeed.size} avión(es); esperando posición CPR...", "Receiving ${liveFeed.size} aircraft; waiting for CPR position...")
                 },
                 color = Color(0xFFE2E8F0),
                 style = MaterialTheme.typography.bodySmall,
@@ -647,13 +653,13 @@ private fun OfflineMapView(
                 onClick = { zoom = (zoom + 0.8f).coerceAtMost(11.5f) },
                 modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Acercar")
+                Icon(Icons.Default.Add, contentDescription = s("Acercar", "Zoom in"))
             }
             FilledTonalIconButton(
                 onClick = { zoom = (zoom - 0.8f).coerceAtLeast(2.0f) },
                 modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.Remove, contentDescription = "Alejar")
+                Icon(Icons.Default.Remove, contentDescription = s("Alejar", "Zoom out"))
             }
             FilledTonalIconButton(
                 onClick = {
@@ -673,7 +679,7 @@ private fun OfflineMapView(
                 },
                 modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.MyLocation, contentDescription = "Centrar")
+                Icon(Icons.Default.MyLocation, contentDescription = s("Centrar", "Center"))
             }
         }
     }
@@ -911,9 +917,9 @@ private fun PolarRadarView(
             if (positioned.isEmpty()) {
                 Text(
                     text = if (liveFeed.isEmpty()) {
-                        "Esperando aviones con posición GPS/CPR..."
+                        s("Esperando aviones con posición GPS/CPR...", "Waiting for aircraft with GPS/CPR position...")
                     } else {
-                        "Recibiendo ${liveFeed.size} avión(es); esperando trama de posición CPR..."
+                        s("Recibiendo ${liveFeed.size} avión(es); esperando trama de posición CPR...", "Receiving ${liveFeed.size} aircraft; waiting for CPR position...")
                     },
                     color = Color(0xFFE2E8F0),
                     style = MaterialTheme.typography.bodyMedium,

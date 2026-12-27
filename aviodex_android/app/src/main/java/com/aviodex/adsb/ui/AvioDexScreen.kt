@@ -88,10 +88,13 @@ fun AvioDexScreen(
     onToggleWatchlist: (String) -> Unit = {},
     onResetCoverage: () -> Unit = {},
     onToggleLiveNetwork: () -> Unit = {},
+    onToggleLanguage: () -> Unit = {},
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onStartAutoUpdate: (UpdateInfo) -> Unit = {},
     onInstallDownloadedUpdate: (File) -> Unit = {},
     onRequestPermissions: () -> Unit
 ) {
+    val lang = LocalAppLang.current
     var selectedTab by remember { mutableIntStateOf(0) }
     var pokedexSubMode by remember { mutableIntStateOf(0) } // 0 = Modelos, 1 = Aviones
     var searchQuery by remember { mutableStateOf("") }
@@ -104,14 +107,16 @@ fun AvioDexScreen(
         state.caughtModelTypes,
         state.coverageSectorsKm,
         state.discoveredRoutes,
-        state.discoveredAirports
+        state.discoveredAirports,
+        state.language
     ) {
         SpotterProgression.compute(
             pokedex = state.pokedex,
             caughtModelTypes = state.caughtModelTypes,
             coverageSectorsKm = state.coverageSectorsKm,
             discoveredRoutes = state.discoveredRoutes,
-            discoveredAirports = state.discoveredAirports
+            discoveredAirports = state.discoveredAirports,
+            lang = state.language
         )
     }
 
@@ -131,11 +136,11 @@ fun AvioDexScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("AvioDex ADS-B", fontWeight = FontWeight.Bold)
+                        Text("AvioDex ADS-B", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val bat = state.batteryPct?.let { " · Bat $it%" } ?: ""
                         val modelsCount = state.caughtModelTypes.size
                         Text(
-                            "${statusLabel(state.connectionState)}$bat · ${state.pokedex.size} av · $modelsCount mod",
+                            "${statusLabel(state.connectionState, lang)}$bat · ${state.pokedex.size} ${s("av", "ac")} · $modelsCount mod",
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -143,6 +148,22 @@ fun AvioDexScreen(
                     }
                 },
                 actions = {
+                    Surface(
+                        color = Color(0xFF162235),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF334155)),
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .clickable { onToggleLanguage() }
+                    ) {
+                        Text(
+                            text = state.language.shortLabel,
+                            color = Color(0xFFE2E8F0),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
                     val isSyncing = networkStatus.phase == SyncPhase.SYNCING
                     val liveMode = state.liveNetworkEnabled
                     Surface(
@@ -163,7 +184,7 @@ fun AvioDexScreen(
                                     liveMode -> Icons.Default.Public
                                     else -> Icons.Default.Lock
                                 },
-                                contentDescription = if (liveMode) "Cambiar a Offline" else "Cambiar a En vivo",
+                                contentDescription = if (liveMode) s("Cambiar a Offline", "Switch to Offline") else s("Cambiar a En vivo", "Switch to Live"),
                                 tint = if (isSyncing || liveMode) Color(0xFF38BDF8) else Color(0xFF34D399),
                                 modifier = Modifier.size(14.dp)
                             )
@@ -172,13 +193,13 @@ fun AvioDexScreen(
                                 text = when (val dl = networkStatus.updateDownloadState) {
                                     is UpdateDownloadState.Downloading ->
                                         if (dl.progressPct >= 0) "OTA ${dl.progressPct}%" else "OTA..."
-                                    is UpdateDownloadState.Verifying -> "Verificando"
+                                    is UpdateDownloadState.Verifying -> s("Verificando", "Verifying")
                                     else -> when {
                                         isSyncing && networkStatus.activeLiveLabel.isNotEmpty() ->
                                             networkStatus.activeLiveLabel.take(8)
                                         isSyncing ->
                                             "Sync ${networkStatus.syncedCount}/${networkStatus.totalPending}"
-                                        liveMode -> "En vivo"
+                                        liveMode -> s("En vivo", "Live")
                                         else -> "Offline"
                                     }
                                 },
@@ -192,7 +213,7 @@ fun AvioDexScreen(
                         enabled = !isSyncing,
                         onClick = onManualSync
                     ) {
-                        Icon(Icons.Default.Sync, contentDescription = "Sincronizar 1 vez")
+                        Icon(Icons.Default.Sync, contentDescription = s("Sincronizar 1 vez", "One-shot sync"))
                     }
                 }
             )
@@ -216,11 +237,11 @@ fun AvioDexScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "Faltan permisos BLE o notificaciones",
+                            s("Faltan permisos BLE o notificaciones", "Missing BLE or notification permissions"),
                             modifier = Modifier.weight(1f)
                         )
                         Button(onClick = onRequestPermissions) {
-                            Text("Conceder")
+                            Text(s("Conceder", "Grant"))
                         }
                     }
                 }
@@ -255,20 +276,20 @@ fun AvioDexScreen(
                             Text(
                                 text = when (dlState) {
                                     is UpdateDownloadState.Idle ->
-                                        "Nueva versión v${update.latestVersion} disponible"
+                                        s("Nueva versión v${update.latestVersion} disponible", "New version v${update.latestVersion} available")
                                     is UpdateDownloadState.Downloading ->
                                         if (dlState.progressPct >= 0) {
-                                            "Descargando v${update.latestVersion}... ${dlState.progressPct}%"
+                                            s("Descargando v${update.latestVersion}... ${dlState.progressPct}%", "Downloading v${update.latestVersion}... ${dlState.progressPct}%")
                                         } else {
-                                            "Descargando v${update.latestVersion}..."
+                                            s("Descargando v${update.latestVersion}...", "Downloading v${update.latestVersion}...")
                                         }
                                     is UpdateDownloadState.Verifying ->
-                                        "Verificando SHA-256 y firma digital..."
+                                        s("Verificando SHA-256 y firma digital...", "Verifying SHA-256 & signature...")
                                     is UpdateDownloadState.ReadyToInstall ->
                                         if (dlState.needsUnknownSourcesPermission) {
-                                            "Permite instalar apps desde AvioDex y pulsa Instalar"
+                                            s("Permite instalar apps desde AvioDex y pulsa Instalar", "Allow app installs from AvioDex and tap Install")
                                         } else {
-                                            "v${update.latestVersion} verificada (SHA-256 OK)"
+                                            s("v${update.latestVersion} verificada (SHA-256 OK)", "v${update.latestVersion} verified (SHA-256 OK)")
                                         }
                                     is UpdateDownloadState.Error ->
                                         "Error: ${dlState.message}"
@@ -291,7 +312,7 @@ fun AvioDexScreen(
                                                 contentColor = Color(0xFF020617)
                                             )
                                         ) {
-                                            Text("Actualizar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text(s("Actualizar", "Update"), fontWeight = FontWeight.Bold, maxLines = 1)
                                         }
                                     } else {
                                         TextButton(onClick = {
@@ -300,14 +321,14 @@ fun AvioDexScreen(
                                                 context.startActivity(viewIntent)
                                             }
                                         }) {
-                                            Text("Ver Release")
+                                            Text(s("Ver Release", "View Release"))
                                         }
                                     }
                                     IconButton(
                                         onClick = { dismissedUpdateVersion = update.latestVersion },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = s("Cerrar", "Close"), modifier = Modifier.size(16.dp))
                                     }
                                 }
                                 is UpdateDownloadState.Downloading, is UpdateDownloadState.Verifying -> {
@@ -322,13 +343,13 @@ fun AvioDexScreen(
                                             contentColor = Color(0xFF020617)
                                         )
                                     ) {
-                                        Text("Instalar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(s("Instalar", "Install"), fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                     IconButton(
                                         onClick = { dismissedUpdateVersion = update.latestVersion },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = s("Cerrar", "Close"), modifier = Modifier.size(16.dp))
                                     }
                                 }
                                 is UpdateDownloadState.Error -> {
@@ -340,13 +361,13 @@ fun AvioDexScreen(
                                             contentColor = Color(0xFF020617)
                                         )
                                     ) {
-                                        Text("Reintentar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(s("Reintentar", "Retry"), fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                     IconButton(
                                         onClick = { dismissedUpdateVersion = update.latestVersion },
                                         modifier = Modifier.size(28.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Cerrar", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Close, contentDescription = s("Cerrar", "Close"), modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
@@ -388,7 +409,7 @@ fun AvioDexScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Vivo (${state.liveFeed.size})", maxLines = 1) }
+                    text = { Text("${s("Vivo", "Live")} (${state.liveFeed.size})", maxLines = 1) }
                 )
                 Tab(
                     selected = selectedTab == 2,
@@ -398,7 +419,7 @@ fun AvioDexScreen(
                 Tab(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    text = { Text("Récords", maxLines = 1) }
+                    text = { Text(s("Récords", "Records"), maxLines = 1) }
                 )
             }
 
@@ -422,7 +443,10 @@ fun AvioDexScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "En vivo · desaparecen tras ${state.liveTimeoutSec}s sin tramas",
+                                text = s(
+                                    "En vivo · desaparecen tras ${state.liveTimeoutSec}s sin tramas",
+                                    "Live · expire after ${state.liveTimeoutSec}s without frames"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFE2E8F0)
                             )
@@ -433,7 +457,7 @@ fun AvioDexScreen(
                             )
                         }
                         if (state.liveFeed.isEmpty()) {
-                            EmptyCenterText("Esperando tramas ADS-B desde la Heltec V3...")
+                            EmptyCenterText(s("Esperando tramas ADS-B desde la Heltec V3...", "Waiting for ADS-B frames from Heltec V3..."))
                         } else {
                             LazyColumn(
                                 modifier = Modifier
@@ -466,12 +490,12 @@ fun AvioDexScreen(
                             FilterChip(
                                 selected = pokedexSubMode == 0,
                                 onClick = { pokedexSubMode = 0 },
-                                label = { Text("Modelos (${state.caughtModelTypes.size}/${AircraftModelCatalog.models.size})") }
+                                label = { Text("${s("Modelos", "Models")} (${state.caughtModelTypes.size}/${AircraftModelCatalog.models.size})") }
                             )
                             FilterChip(
                                 selected = pokedexSubMode == 1,
                                 onClick = { pokedexSubMode = 1 },
-                                label = { Text("Aviones (${state.pokedex.size})") }
+                                label = { Text("${s("Aviones", "Aircraft")} (${state.pokedex.size})") }
                             )
                         }
                         if (pokedexSubMode == 0) {
@@ -485,7 +509,7 @@ fun AvioDexScreen(
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it.take(16) },
-                                label = { Text("Buscar ICAO, indicativo, modelo o matrícula") },
+                                label = { Text(s("Buscar ICAO, indicativo, modelo o matrícula", "Search ICAO, callsign, model or reg")) },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -501,7 +525,7 @@ fun AvioDexScreen(
                                     it.registration.contains(q)
                             }
                             if (filtered.isEmpty()) {
-                                EmptyCenterText("Tu AvioDex aún está vacío. ¡Sal a cazar aviones!")
+                                EmptyCenterText(s("Tu AvioDex aún está vacío. ¡Sal a cazar aviones!", "Your AvioDex is empty. Go spot some aircraft!"))
                             } else {
                                 LazyColumn(
                                     modifier = Modifier
@@ -530,6 +554,7 @@ fun AvioDexScreen(
                     onUpdateStation = onUpdateStation,
                     onRequestGpsStation = onRequestGpsStation,
                     onResetCoverage = onResetCoverage,
+                    onSelectLanguage = onSelectLanguage,
                     onSelectAircraft = { inspectedIcao = it.icao }
                 )
             }
@@ -611,7 +636,7 @@ private fun AircraftCard(
                             .fillMaxWidth()
                     ) {
                         Text(
-                            text = "Genérica",
+                            text = s("Genérica", "Generic"),
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
@@ -706,11 +731,11 @@ private fun AircraftCard(
     }
 }
 
-private fun statusLabel(state: BleConnectionState): String = when (state) {
-    BleConnectionState.CONNECTED -> "BLE conectado"
-    BleConnectionState.CONNECTING -> "Conectando BLE..."
-    BleConnectionState.SCANNING -> "Buscando Heltec V3..."
-    BleConnectionState.DISCONNECTED -> "BLE desconectado"
-    BleConnectionState.MISSING_PERMISSION -> "Faltan permisos"
-    BleConnectionState.BLUETOOTH_DISABLED -> "Bluetooth apagado"
+private fun statusLabel(state: BleConnectionState, lang: AppLanguage): String = when (state) {
+    BleConnectionState.CONNECTED -> tr("BLE conectado", "BLE connected", lang)
+    BleConnectionState.CONNECTING -> tr("Conectando BLE...", "Connecting BLE...", lang)
+    BleConnectionState.SCANNING -> tr("Buscando Heltec V3...", "Scanning Heltec V3...", lang)
+    BleConnectionState.DISCONNECTED -> tr("BLE desconectado", "BLE disconnected", lang)
+    BleConnectionState.MISSING_PERMISSION -> tr("Faltan permisos", "Missing permissions", lang)
+    BleConnectionState.BLUETOOTH_DISABLED -> tr("Bluetooth apagado", "Bluetooth off", lang)
 }

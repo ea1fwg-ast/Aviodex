@@ -3,6 +3,7 @@ package com.aviodex.adsb.data
 import android.content.Context
 import com.aviodex.adsb.model.AircraftRecord
 import com.aviodex.adsb.notify.NotificationHelper
+import com.aviodex.adsb.ui.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -408,7 +409,7 @@ object NetworkGate {
         enforceVersionUpgrade: Boolean = true
     ): Result<File> {
         if (!acquireExclusiveOtaLease()) {
-            val msg = "La red está ocupada; inténtalo de nuevo"
+            val msg = tr("La red está ocupada; inténtalo de nuevo", "Network is busy; please try again")
             _status.value = _status.value.copy(updateDownloadState = UpdateDownloadState.Error(msg))
             return Result.failure(IllegalStateException(msg))
         }
@@ -440,7 +441,7 @@ object NetworkGate {
                 )
             }.onFailure { err ->
                 _status.value = _status.value.copy(
-                    updateDownloadState = UpdateDownloadState.Error(err.message ?: "Error al descargar")
+                    updateDownloadState = UpdateDownloadState.Error(err.message ?: tr("Error al descargar", "Download error"))
                 )
             }
             result

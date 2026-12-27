@@ -55,16 +55,17 @@ object CollectorCardExporter {
             } else null
 
         val rarity = spec?.rarity ?: Rarity.COMMON
+        val lang = AppLocale.current
         val hasOwnPhoto = !record.photoPath.isNullOrEmpty() && File(record.photoPath).exists()
         val photoPath = if (hasOwnPhoto) record.photoPath else modelPhotoPaths[record.typeCode]
         val credit = when {
-            hasOwnPhoto && record.photoCredit.isNotEmpty() -> "Foto: ${record.photoCredit}"
-            !hasOwnPhoto && !photoPath.isNullOrEmpty() -> "Foto genérica · ${record.typeCode}"
+            hasOwnPhoto && record.photoCredit.isNotEmpty() -> "${tr("Foto", "Photo", lang)}: ${record.photoCredit}"
+            !hasOwnPhoto && !photoPath.isNullOrEmpty() -> "${tr("Foto genérica", "Generic photo", lang)} · ${record.typeCode}"
             else -> ""
         }
 
         val title = record.callsign.ifEmpty { record.icao }
-        val subtitle = spec?.name ?: record.modelName.ifEmpty { "Aeronave ADS-B" }
+        val subtitle = spec?.name ?: record.modelName.ifEmpty { tr("Aeronave ADS-B", "ADS-B Aircraft", lang) }
         val metaLine = listOf(
             record.registration.ifEmpty { "ICAO ${record.icao}" },
             record.manufacturer.ifEmpty { spec?.manufacturer ?: "" },
@@ -105,10 +106,10 @@ object CollectorCardExporter {
             subtitle = subtitle,
             metaLine = metaLine,
             routeInfo = routeInfo,
-            m1Label = "ALTITUD MÁX", m1Val = altVal,
-            m2Label = "VELOCIDAD MÁX", m2Val = spdVal,
-            m3Label = "ALCANCE", m3Val = distVal,
-            m4Label = "AVISTAMIENTOS", m4Val = seenVal,
+            m1Label = tr("ALTITUD MÁX", "MAX ALTITUDE", lang), m1Val = altVal,
+            m2Label = tr("VELOCIDAD MÁX", "MAX SPEED", lang), m2Val = spdVal,
+            m3Label = tr("ALCANCE", "RANGE", lang), m3Val = distVal,
+            m4Label = tr("AVISTAMIENTOS", "SIGHTINGS", lang), m4Val = seenVal,
             emergencyTag = emgTag,
             spotterRankTitle = spotterRankTitle,
             timestampMs = record.lastSeenMs
@@ -122,22 +123,23 @@ object CollectorCardExporter {
         caughtCount: Int,
         spotterRankTitle: String
     ): File {
+        val lang = AppLocale.current
         val safeId = SAFE_NAME_REGEX.replace(spec.typeCode, "_")
         return renderCardBitmapAndSave(
             context = context,
             fileName = "aviodex_model_${safeId}.png",
             rarity = spec.rarity,
-            typeBadge = "MODELO · ${spec.typeCode}",
+            typeBadge = "${tr("MODELO", "MODEL", lang)} · ${spec.typeCode}",
             photoPath = photoPath,
-            photoCredit = if (!photoPath.isNullOrEmpty()) "Colección AvioDex" else "",
+            photoCredit = if (!photoPath.isNullOrEmpty()) tr("Colección AvioDex", "AvioDex Collection", lang) else "",
             silhouette = spec.silhouette,
             title = spec.name,
-            subtitle = "${spec.manufacturer} · Código ${spec.typeCode}",
-            metaLine = "Motores: ${spec.engines}",
-            m1Label = "CRUCERO", m1Val = if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—",
-            m2Label = "ALCANCE", m2Val = if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—",
-            m3Label = "ENVERGADURA", m3Val = spec.wingspanM,
-            m4Label = "CAPTURADOS", m4Val = "${caughtCount}x",
+            subtitle = "${spec.manufacturer} · ${tr("Código", "Code", lang)} ${spec.typeCode}",
+            metaLine = "${tr("Motores", "Engines", lang)}: ${spec.engines}",
+            m1Label = tr("CRUCERO", "CRUISE", lang), m1Val = if (spec.cruiseKt > 0) "${spec.cruiseKt} kt" else "—",
+            m2Label = tr("ALCANCE", "RANGE", lang), m2Val = if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—",
+            m3Label = tr("ENVERGADURA", "WINGSPAN", lang), m3Val = spec.wingspanM,
+            m4Label = tr("CAPTURADOS", "CAUGHT", lang), m4Val = "${caughtCount}x",
             routeInfo = null,
             emergencyTag = null,
             spotterRankTitle = spotterRankTitle,
@@ -153,7 +155,7 @@ object CollectorCardExporter {
     ): File? {
         return try {
             val file = renderAircraftCardPng(context, record, modelPhotoPaths, spotterRankTitle)
-            launchShareIntent(context, file, "Carta AvioDex · ${record.callsign.ifEmpty { record.icao }}")
+            launchShareIntent(context, file, "${tr("Carta AvioDex", "AvioDex Card")} · ${record.callsign.ifEmpty { record.icao }}")
             file
         } catch (_: Exception) {
             null
@@ -169,7 +171,7 @@ object CollectorCardExporter {
     ): File? {
         return try {
             val file = renderModelCardPng(context, spec, photoPath, caughtCount, spotterRankTitle)
-            launchShareIntent(context, file, "Carta AvioDex · ${spec.name}")
+            launchShareIntent(context, file, "${tr("Carta AvioDex", "AvioDex Card")} · ${spec.name}")
             file
         } catch (_: Exception) {
             null
@@ -188,7 +190,7 @@ object CollectorCardExporter {
             putExtra(Intent.EXTRA_SUBJECT, subject)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(share, "Compartir Carta AvioDex").apply {
+        val chooser = Intent.createChooser(share, tr("Compartir Carta AvioDex", "Share AvioDex Card")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(chooser)
@@ -264,6 +266,7 @@ object CollectorCardExporter {
             strokeWidth = 3f
             color = accent
         }
+        val lang = AppLocale.current
         val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
             textSize = 26f
@@ -273,7 +276,7 @@ object CollectorCardExporter {
         val badgeRect = RectF(740f, 66f, 1006f, 122f)
         canvas.drawRoundRect(badgeRect, 18f, 18f, badgePaint)
         canvas.drawRoundRect(badgeRect, 18f, 18f, badgeStroke)
-        canvas.drawText(rarity.label.uppercase(Locale.US), badgeRect.centerX(), 104f, badgeTextPaint)
+        canvas.drawText(rarity.labelFor(lang).uppercase(Locale.US), badgeRect.centerX(), 104f, badgeTextPaint)
 
         // Photo frame (444 px tall when route card is shown, 520 px otherwise)
         val photoBottom = if (routeInfo != null) 590f else 668f

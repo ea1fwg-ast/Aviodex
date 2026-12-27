@@ -1,11 +1,15 @@
 package com.aviodex.adsb.model
 
-enum class Rarity(val label: String, val colorHex: Long) {
-    COMMON("Común", 0xFF38BDF8),
-    UNCOMMON("Poco común", 0xFF34D399),
-    RARE("Raro", 0xFFA78BFA),
-    EPIC("Épico", 0xFFF59E0B),
-    LEGENDARY("Legendario", 0xFFFB7185)
+import com.aviodex.adsb.ui.AppLanguage
+
+enum class Rarity(val label: String, val labelEn: String, val colorHex: Long) {
+    COMMON("Común", "Common", 0xFF38BDF8),
+    UNCOMMON("Poco común", "Uncommon", 0xFF34D399),
+    RARE("Raro", "Rare", 0xFFA78BFA),
+    EPIC("Épico", "Epic", 0xFFF59E0B),
+    LEGENDARY("Legendario", "Legendary", 0xFFFB7185);
+
+    fun labelFor(lang: AppLanguage): String = if (lang == AppLanguage.EN) labelEn else label
 }
 
 enum class SilhouetteType {
@@ -31,7 +35,16 @@ data class AircraftModelSpec(
     val rangeKm: Int,
     val wingspanM: String,
     val pax: String
-)
+) {
+    fun paxFor(lang: AppLanguage): String {
+        if (lang == AppLanguage.ES) return pax
+        return pax
+            .replace("Carga especial", "Special cargo")
+            .replace("Carga", "Cargo")
+            .replace("Militar", "Military")
+            .replace("Aéreo", "Airborne")
+    }
+}
 
 object AircraftModelCatalog {
     val models: List<AircraftModelSpec> = listOf(

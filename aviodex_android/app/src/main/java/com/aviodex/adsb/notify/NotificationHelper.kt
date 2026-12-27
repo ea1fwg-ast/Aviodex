@@ -18,7 +18,9 @@ import com.aviodex.adsb.model.AircraftModelSpec
 import com.aviodex.adsb.model.AircraftRecord
 import com.aviodex.adsb.model.SpotterBadge
 import com.aviodex.adsb.model.SpotterRank
+import com.aviodex.adsb.ui.AppLocale
 import com.aviodex.adsb.ui.MainActivity
+import com.aviodex.adsb.ui.tr
 
 object NotificationHelper {
     const val CHANNEL_SERVICE = "aviodex_service"
@@ -127,7 +129,7 @@ object NotificationHelper {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_NEW_AIRCRAFT)
             .setSmallIcon(R.drawable.ic_stat_plane)
-            .setContentTitle("Nuevo avión capturado #$totalCount")
+            .setContentTitle(tr("Nuevo avión capturado #$totalCount", "New aircraft logged #$totalCount"))
             .setContentText("$label$regPart$modelPart$altPart")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -153,10 +155,15 @@ object NotificationHelper {
         val label = record.callsign.ifEmpty { record.icao }
         val reg = record.registration.ifEmpty { record.icao }
 
+        val lang = AppLocale.current
         val notification = NotificationCompat.Builder(context, CHANNEL_NEW_MODEL)
             .setSmallIcon(R.drawable.ic_stat_plane)
-            .setContentTitle("Nuevo modelo en el aire ($totalModels/${AircraftModelCatalog.models.size})")
-            .setContentText("${spec.name} [${spec.rarity.label}] · $label ($reg)")
+            .setContentTitle(tr(
+                "Nuevo modelo en el aire ($totalModels/${AircraftModelCatalog.models.size})",
+                "New model in the air ($totalModels/${AircraftModelCatalog.models.size})",
+                lang
+            ))
+            .setContentText("${spec.name} [${spec.rarity.labelFor(lang)}] · $label ($reg)")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openIntent)
@@ -178,7 +185,7 @@ object NotificationHelper {
         val altPart = record.lastAltFt?.let { " · $it ft" } ?: ""
         val notification = NotificationCompat.Builder(context, CHANNEL_EMERGENCY)
             .setSmallIcon(R.drawable.ic_stat_plane)
-            .setContentTitle("EMERGENCIA SQUAWK $sq")
+            .setContentTitle(tr("EMERGENCIA SQUAWK $sq", "EMERGENCY SQUAWK $sq"))
             .setContentText("$label (${record.icao})$altPart")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
@@ -199,7 +206,7 @@ object NotificationHelper {
         val altPart = record.lastAltFt?.let { " · $it ft" } ?: ""
         val notification = NotificationCompat.Builder(context, CHANNEL_WATCHLIST)
             .setSmallIcon(R.drawable.ic_stat_plane)
-            .setContentTitle("Objetivo Watchlist: ${spec.typeCode}")
+            .setContentTitle(tr("Objetivo Watchlist: ${spec.typeCode}", "Watchlist target: ${spec.typeCode}"))
             .setContentText("${spec.name} · $label$altPart")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -218,9 +225,14 @@ object NotificationHelper {
         )
         val label = record.callsign.ifEmpty { record.icao }
         val altPart = record.lastAltFt?.let { " · $it ft" } ?: ""
+        val lang = AppLocale.current
         val notification = NotificationCompat.Builder(context, CHANNEL_RARE)
             .setSmallIcon(R.drawable.ic_stat_plane)
-            .setContentTitle("Avistamiento ${spec.rarity.label}: ${spec.name}")
+            .setContentTitle(tr(
+                "Avistamiento ${spec.rarity.labelFor(lang)}: ${spec.name}",
+                "${spec.rarity.labelFor(lang)} sighting: ${spec.name}",
+                lang
+            ))
             .setContentText("$label (${record.registration.ifEmpty { record.icao }})$altPart")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -242,15 +254,16 @@ object NotificationHelper {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val lang = AppLocale.current
         val title = when {
             newRank != null && unlockedBadges.isNotEmpty() ->
-                "¡Nivel ${newRank.level}! · +${unlockedBadges.size} medalla(s)"
+                tr("¡Nivel ${newRank.level}! · +${unlockedBadges.size} medalla(s)", "Level ${newRank.level}! · +${unlockedBadges.size} badge(s)", lang)
             newRank != null ->
-                "¡Subiste a Nivel ${newRank.level}: ${newRank.title}!"
+                tr("¡Subiste a Nivel ${newRank.level}: ${newRank.title}!", "Reached Level ${newRank.level}: ${newRank.title}!", lang)
             unlockedBadges.size == 1 ->
-                "Medalla desbloqueada: ${unlockedBadges.first().title}"
+                tr("Medalla desbloqueada: ${unlockedBadges.first().title}", "Badge unlocked: ${unlockedBadges.first().title}", lang)
             else ->
-                "${unlockedBadges.size} nuevas medallas desbloqueadas"
+                tr("${unlockedBadges.size} nuevas medallas desbloqueadas", "${unlockedBadges.size} new badges unlocked", lang)
         }
         val body = buildString {
             if (newRank != null && unlockedBadges.isNotEmpty()) {
@@ -258,9 +271,11 @@ object NotificationHelper {
             }
             if (unlockedBadges.isNotEmpty()) {
                 append(unlockedBadges.take(3).joinToString(", ") { it.title })
-                if (unlockedBadges.size > 3) append(" y ${unlockedBadges.size - 3} más")
+                if (unlockedBadges.size > 3) {
+                    append(tr(" y ${unlockedBadges.size - 3} más", " and ${unlockedBadges.size - 3} more", lang))
+                }
             } else if (newRank != null) {
-                append("¡Sigue cazando aviones para llegar al nivel 25!")
+                append(tr("¡Sigue cazando aviones para llegar al nivel 25!", "Keep spotting aircraft to reach level 25!", lang))
             }
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ACHIEVEMENTS)

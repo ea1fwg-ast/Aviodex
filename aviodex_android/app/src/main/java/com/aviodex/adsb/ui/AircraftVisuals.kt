@@ -36,6 +36,7 @@ import java.io.File
 
 @Composable
 fun RarityBadge(rarity: Rarity, modifier: Modifier = Modifier) {
+    val lang = LocalAppLang.current
     val color = Color(rarity.colorHex)
     Box(
         modifier = modifier
@@ -45,7 +46,7 @@ fun RarityBadge(rarity: Rarity, modifier: Modifier = Modifier) {
             .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
-            text = rarity.label,
+            text = rarity.labelFor(lang),
             color = color,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold
