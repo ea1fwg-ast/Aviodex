@@ -1,111 +1,129 @@
-# AvioDex — Receptor ADS-B (1090 MHz) para Heltec WiFi LoRa 32 V3 + App Android
+# AvioDex — ADS-B Receiver (1090 MHz) for Heltec WiFi LoRa 32 V3 + Android App
 
-Adapta el receptor pasivo **ADS-B 1090 MHz** sobre **Semtech SX1262** a la placa **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`) e incorpora la aplicación Android **AvioDex v2.7.2** (`aviodex_android/`) con mapa vectorial offline, radar polar azul de alto contraste, estelas siempre activas, **fotos exactas por matrícula/ICAO multi-fuente**, **rutas origen → destino estilo Flightradar** (resueltas incluso por ICAO antes de recibir callsign RF, también en etiquetas de Mapa/Polar y en la Carta PNG), modo híbrido **`En vivo / Offline`**, Pokédex de aviones 2026, **25 niveles y 56 medallas**, rankings ampliados, exportación de cartas coleccionables y **actualizaciones OTA automáticas en 1 toque dentro de la app**.
+AvioDex adapts the passive **1090 MHz ADS-B** receiver built on the **Semtech SX1262** transceiver to the **Heltec WiFi LoRa 32 V3** (`adsb_heltec_v3/`), paired with a dedicated Android companion app (**AvioDex**, `aviodex_android/`). The app combines an offline vector map, a high-contrast blue polar radar scope, multi-source aircraft photography, Flightradar-style origin → destination route resolution, a hybrid **Live / Offline** network gate, an aircraft Pokédex with spotter progression and rankings, collectible card export, and instant **English / Spanish** switching.
 
-> El firmware original para LilyGO T-Echo / T3-S3 (`firmware/`, `techo/`, `main/`, `models/`) y las herramientas de prueba (`host/`) se mantienen intactos del repositorio original.
+> The upstream LilyGO T-Echo / T3-S3 firmware (`firmware/`, `techo/`, `main/`, `models/`) and host verification tools (`host/`) remain intact from the original repository.
 
 ---
 
-## 1. Firmware Heltec WiFi LoRa 32 V3 (`adsb_heltec_v3/`)
+## Field-Tested Hardware (Heltec WiFi LoRa 32 V3 + Google Pixel 10)
 
-Utiliza el modo de escaneo espectral del **SX1262** para muestrear RSSI en **1090 MHz** a ~1,333 MSPS (`0,75 µs` por muestra) y decodificar tramas Mode-S / ADS-B (`DF17` y `DF11`) sin modificaciones de hardware.
+The complete stack—SX1262 1090 MHz RF capture, encrypted BLE telemetry link, and the AvioDex Android app—has been field-tested on a **Heltec WiFi LoRa 32 V3** paired with a **Google Pixel 10**.
 
-### Mapa de pines (Heltec V3)
+| Heltec WiFi LoRa 32 V3 (Portable Enclosure) | Live OLED Decoding (`LIVE · Battery % · Callsign / ICAO`) |
+| :---: | :---: |
+| <img src="docs/hardware/heltec_v3_enclosure.jpg" width="260" alt="Heltec WiFi LoRa 32 V3 portable ADS-B receiver" /> | <img src="docs/hardware/heltec_v3_oled_live.jpg" width="260" alt="Heltec V3 OLED displaying live ADS-B callsign and ICAO" /> |
 
-| Periférico | Función | GPIO ESP32-S3 | Notas |
+---
+
+## 1. Heltec WiFi LoRa 32 V3 Firmware (`adsb_heltec_v3/`)
+
+Uses the **SX1262** spectral-scan mode to sample **1090 MHz** RSSI at ~1.333 MSPS (`0.75 µs` per sample) and decode Mode-S / ADS-B frames (`DF17` and `DF11`) with no hardware modifications.
+
+### Pinout (Heltec V3)
+
+| Peripheral | Function | ESP32-S3 GPIO | Notes |
 | :--- | :--- | :---: | :--- |
-| **SX1262** | SPI CS / NSS | `8` | Bus SPI2 @ 8 MHz |
+| **SX1262** | SPI CS / NSS | `8` | SPI2 bus @ 8 MHz |
 | **SX1262** | SPI SCK / MOSI / MISO | `9` / `10` / `11` | |
-| **SX1262** | RESET / BUSY / DIO1 | `12` / `13` / `14` | TCXO DIO3 a **1,8 V** |
-| **OLED SSD1306** | I2C SDA / SCL / RESET | `17` / `18` / `21` | `Vext` en `GPIO 36` (activo LOW) |
-| **Botón usuario** | `PRG` | `0` | Menú, historial y *Deep Sleep* |
-| **Batería** | `VBAT_ADC` / `ADC_CTRL` | `1` / `37` | Divisor 390 kΩ / 100 kΩ |
-| **LED** | Indicador de captura | `35` | 1 destello conocido, 2 nuevo, 6 emergencia |
-| **Consola USB** | CP2102 UART0 | `43` (TX) / `44` (RX) | `115200` baud |
+| **SX1262** | RESET / BUSY / DIO1 | `12` / `13` / `14` | DIO3 TCXO supply at **1.8 V** |
+| **OLED SSD1306** | I2C SDA / SCL / RESET | `17` / `18` / `21` | `Vext` on `GPIO 36` (active LOW) |
+| **User Button** | `PRG` | `0` | Menu navigation, history, and Deep Sleep |
+| **Battery** | `VBAT_ADC` / `ADC_CTRL` | `1` / `37` | 390 kΩ / 100 kΩ voltage divider |
+| **Status LED** | Capture indicator | `35` | 1 blink known, 2 new, 6 emergency |
+| **USB Console** | CP2102 UART0 | `43` (TX) / `44` (RX) | `115200` baud |
 
-### Funciones implementadas en el firmware
+### Firmware Features
 
-- **Indicador de batería (%)** en la barra superior de la OLED.
-- **Auto-reposo de pantalla (30 s):** apaga la OLED y `Vext` manteniendo el SX1262 escuchando; despierta al instante al recibir una trama ADS-B o pulsar `PRG`.
-- **Deep Sleep real:** desde el menú (`Enter sleep`, pulsación larga en `PRG`) o por serie (`sleep`), apagando radio, BLE y OLED; despierta con `PRG` o `RST`.
-- **AvioDex en flash (`/log/dex.csv`):** registro persistente de aeronaves únicas por ICAO 24-bit.
-- **BLE cifrado (`AvioDex-V3`):** LE Secure Connections + Bonding + MITM con **PIN aleatorio de 6 dígitos** generado por hardware y visible en la OLED al esperar conexión (desaparece al conectar).
-- **Telemetría DF17 avanzada:** envío por BLE de posición CPR, altitud, velocidad, rumbo, **tasa vertical (`TC19`, fpm)** y **emergencias Squawk `7700`/`7600`/`7500` (`TC28`)** con aviso destacado `EMRG <squawk> <ICAO>` en la OLED.
+- **Battery indicator (%)** in the OLED status bar.
+- **Display auto-sleep (30 s):** turns off the OLED and `Vext` while keeping the SX1262 listening continuously; wakes immediately on any decoded ADS-B frame or `PRG` press.
+- **True Deep Sleep:** triggered from the on-device menu (`Enter sleep`, long-press `PRG`) or serial console (`sleep`), shutting down radio, BLE, and OLED; wakes via `PRG` or `RST`.
+- **On-flash AvioDex log (`/log/dex.csv`):** persistent record of unique aircraft by 24-bit ICAO address.
+- **Encrypted BLE (`AvioDex-V3`):** LE Secure Connections with Bonding and MITM protection using a hardware-generated random **6-digit PIN** displayed on the OLED while waiting for pairing (clears automatically once connected).
+- **Extended DF17 telemetry:** streams CPR position, altitude, ground speed, heading, **vertical rate (`TC19`, fpm)**, and **emergency Squawk `7700`/`7600`/`7500` (`TC28`)** alerts with a highlighted `EMRG <squawk> <ICAO>` banner on the OLED.
 
-### Compilación en Arduino IDE
+### Building in Arduino IDE
 
-1. Abre [`adsb_heltec_v3/adsb_heltec_v3.ino`](adsb_heltec_v3/adsb_heltec_v3.ino) en **Arduino IDE**.
-2. Instala el paquete de placas **esp32 by Espressif Systems** (probado con `3.3.12`). No requiere librerías externas.
-3. Selecciona **Heltec WiFi LoRa 32(V3)**, conecta tu placa por USB y pulsa **Subir**.
-
----
-
-## 2. App Android AvioDex v2.8.0 (`aviodex_android/`)
-
-- **Modo bilingüe instantáneo (`ES / EN` sin reinicio):**
-  - Selector rápido **`ES` / `EN`** en la barra superior y selector **`Idioma / Language`** en **Récords → Perfil y Medallas** con cambio instantáneo en vivo (sin reiniciar la app ni cortar BLE) y persistencia en `station.json` (por defecto según idioma del sistema).
-  - Traducción completa de todas las pantallas, diálogos, **25 niveles de spotter**, **56 medallas**, etiquetas de rareza, notificaciones, avisos y **Cartas Coleccionables PNG**.
-
-- **Radar táctico (Mapa offline + Polar):**
-  - Mapa vectorial offline (`map_vector.bin`) y vista Polar centrada en tu estación.
-  - **Estelas de trayectoria coloreadas por altitud** (hasta 48 puntos), **rosa de cobertura real de antena en 360°** (36 sectores), etiquetas configurables (`Std`, `Full`, `Min`) con flechas `▲`/`▼` de ascenso/descenso y banner rojo prioritario para emergencias `7700`/`7600`/`7500`.
-- **Pokédex 2026 y Watchlist (`★`):**
-  - Base offline de **208.881 registros ICAO** (`aircraft_db.bin`) y catálogo de **114 modelos** con rarezas (`Común` a `Legendario`), siluetas vectoriales y fotos reales.
-  - Botón `★ Watchlist` en cada modelo con filtro dedicado, anillo dorado en radar y notificación prioritaria.
-- **Fotos exactas multi-fuente y rutas origen → destino:**
-  - Cascada HTTPS automática por aeronave concreta (`Planespotters hex` → `Planespotters matrícula` → `ADSBdb / image.airport-data.com` → `airport-data.com`), con recarga real en caché, etiqueta clara `Genérica · <modelo>` si solo hay foto de referencia y botón **Actualizar foto y ruta** siempre disponible en la ficha.
-  - Resolución automática de **origen → destino** por `callsign` (`api.adsbdb.com/v0/callsign/{CALLSIGN}` + respaldo `hexdb.io/api/v1/route/iata/{CALLSIGN}`), visible en tarjeta estilo Flightradar dentro de la ficha, en Radar, en Vivo/Pokédex, en etiquetas `Full` y en la Carta PNG.
-- **Rango de Spotter (25 Niveles), 56 Medallas y Rankings:**
-  - Conserva los **8 niveles y 20 medallas originales intactos** y amplía a **25 niveles** (hasta `200.000 XP`) y **56 medallas** filtrables por categoría (`Flota`, `Modelos`, `Radar`, `Rutas y Mundo`, `Especiales`) y estado, además de **Top 5 Rutas** y **Top 5 Aeropuertos**.
-  - Notificación discreta agrupada al subir de nivel o desbloquear nuevas medallas.
-- **Cartas coleccionables PNG:**
-  - Exportación de tarjetas `1080×1440` vía `FileProvider` (`exported="false"`) con ruta origen-destino y sin exponer coordenadas GPS ni de estación.
-- **Privacidad y seguridad (OWASP MASVS):**
-  - `BLUETOOTH_SCAN` con `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, **0 URLs `http://`**, **0 envío de coordenadas GPS/estación en red**, lista blanca HTTPS validada en **cada redirección** (`api.planespotters.net`, `*.plnspttrs.net`, `hexdb.io`, `api.adsbdb.com`, `*airport-data.com`) y selector persistente en la barra superior **`En vivo / Offline`**.
-
-### Compilación de la APK y actualizaciones seguras (GitHub Releases + Obtainium)
-
-- **Android Studio / Gradle:** abre `aviodex_android/` y ejecuta `gradle assembleDebug` o `gradle assembleRelease` (la firma Release lee opcionalmente un archivo local `keystore.properties` excluido de Git en `.gitignore`).
-- **GitHub Actions (CI y Releases automáticas):**
-  - El workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) compila Debug y Release en cada push en `aviodex_android/**`.
-  - El workflow [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) publica una GitHub Release con `AvioDex-vX.Y.Z-release.apk` y `SHA256SUMS.txt` al subir un tag `v*.*.*`. Si configuras los 4 secretos opcionales del repositorio (`AVIODEX_KEYSTORE_BASE64`, `AVIODEX_STORE_PASSWORD`, `AVIODEX_KEY_ALIAS`, `AVIODEX_KEY_PASSWORD`), firma el APK automáticamente con la misma clave para actualizar encima sin perder datos.
-- **Actualización OTA automática en 1 toque dentro de la app (endurecida):**
-  - Al arrancar la app, `NetworkGate` comprueba una sola vez por HTTPS la última versión en `api.github.com/repos/ea1fwg-ast/Aviodex/releases/latest` antes de bloquear la red en `🔒 Offline`.
-  - Cuando existe una versión superior, el banner superior muestra el botón **Actualizar**: al pulsarlo, la app descarga el APK firmado desde GitHub Releases (solo HTTPS y hosts autorizados en cada redirección, límite de 25 MB), verifica **obligatoriamente** el **SHA-256** (`digest` / `SHA256SUMS.txt`), el nombre de paquete, la protección anti-rollback (`versionCode`) y que la **firma digital coincida** con la app instalada antes de abrir el instalador nativo de Android (también compatible con **Obtainium** en `https://github.com/ea1fwg-ast/Aviodex`).
+1. Open [`adsb_heltec_v3/adsb_heltec_v3.ino`](adsb_heltec_v3/adsb_heltec_v3.ino) in **Arduino IDE**.
+2. Install the **esp32 by Espressif Systems** board package. No external third-party libraries are required.
+3. Select **Heltec WiFi LoRa 32(V3)**, connect the board over USB, and click **Upload**.
 
 ---
 
-## 3. Cómo usar la app
+## 2. AvioDex Android Companion App (`aviodex_android/`)
 
-1. **Enciende la Heltec V3 y lee el PIN BLE:** al arrancar con la antena conectada, la pantalla OLED muestra el código de emparejamiento `BLE PIN XXXXXX` (desaparece automáticamente en cuanto se conecta el móvil).
-2. **Empareja desde AvioDex y fija tu estación:** abre la app en tu móvil Android, concede permisos de Bluetooth cercano y notificaciones y introduce el PIN de 6 dígitos al solicitarse el enlace seguro `AvioDex-V3`. En el primer arranque podrás elegir **Usar GPS del dispositivo** (fijado puntual offline, sin seguimiento continuo) o introducir tus coordenadas manualmente para centrar el radar y calcular distancias reales.
-3. **Sincronización inicial única (`🔒 Offline`):** al abrir la app, `NetworkGate` se conecta una única vez por HTTPS (`api.planespotters.net` y `hexdb.io`) para descargar fotos y metadatos pendientes, y bloquea automáticamente el acceso a red durante el resto de la sesión (puedes lanzar una resincronización puntual desde el icono superior).
-4. **Explora las 4 pestañas:**
-   - **Radar:** alterna entre **Mapa** offline y **Polar** (25–200 km), activa **Estelas** por altitud, **Cobertura** 360° de tu antena o cambia el detalle de etiquetas (`Std`, `Full`, `Min`). Los avisos rojos superiores destacan emergencias `7700`/`7600`/`7500`.
-   - **Vivo:** lista en tiempo real de las aeronaves recibidas con tasa de ascenso/descenso (`▲`/`▼`), distancia y expiración automática tras `90 s` sin tramas (ajustable entre `60s / 90s / 180s / 300s`), desapareciendo también del **Radar** pero conservándose en la **Pokédex**.
-   - **Pokédex:** consulta los **114 modelos** (marca objetivos con `★ Watchlist`) o busca aviones concretos; desde cualquier ficha pulsa **Compartir carta AvioDex** para exportar una tarjeta PNG sin coordenadas privadas.
-   - **Récords:** revisa tu **Rango de Spotter** (25 niveles) y **56 Medallas**, cambia el **Idioma (`ES · Español` / `EN · English`)**, ajusta las coordenadas de tu estación para medir distancias reales, reinicia la rosa de cobertura o consulta el **Hall de la Fama** y los **Top 5**.
+- **Tactical Radar (Offline Vector Map + Polar Scope):**
+  - Bundled offline vector map (`map_vector.bin`) and high-contrast blue polar radar centered on your station (`25–200 km` range rings).
+  - **Altitude-colored flight trails** (up to 48 track points), **360° real antenna coverage rose** (36 sectors), configurable label density (`Std`, `Full`, `Min`) with climb/descent arrows (`▲`/`▼`), and a high-priority red alert banner for emergency squawks (`7700`/`7600`/`7500`).
+- **Live Feed:**
+  - Real-time list of active aircraft with vertical rate, distance, and automatic expiration after a configurable inactivity timeout (`60s / 90s / 180s / 300s`). Expired targets clear from both **Live** and **Radar** while remaining logged in your **Pokédex**.
+- **Aircraft Pokédex & Watchlist (`★`):**
+  - Offline database of **208,881 ICAO registrations** (`aircraft_db.bin`) and a curated catalog of **114 aircraft models** with rarity tiers (`Common` to `Legendary`), vector silhouettes, and real aircraft photography.
+  - Mark target aircraft types with `★ Watchlist` for dedicated filtering, golden radar rings, and priority notifications.
+- **Multi-Source Aircraft Photos & Origin → Destination Routes:**
+  - Automatic HTTPS waterfall lookup per individual airframe (`Planespotters hex` → `Planespotters registration` → `ADSBdb / image.airport-data.com` → `airport-data.com`), with cache refresh support, clear `Generic · <model>` attribution when only a reference model photo is available, and an on-demand **Refresh photo & route** button on every aircraft card.
+  - Automatic **origin → destination** route resolution (`api.adsbdb.com` with `hexdb.io` fallback), shown in a Flightradar-style route card inside the detail sheet, on the Radar (`Full` labels), in Live/Pokédex rows, and on exported Collector Cards.
+- **Spotter Progression (25 Levels), 56 Badges & Rankings:**
+  - Earn XP across **25 spotter ranks** (up to `200,000 XP`) and unlock **56 badges** filterable by category (`Fleet`, `Models`, `Radar`, `Routes & World`, `Special`) and status, alongside a **Hall of Fame** and **Top 5** leaderboards (Distance, Altitude, Speed, Routes, Airports, Countries, Airlines).
+- **Shareable Collector Cards:**
+  - Export `1080×1440` PNG collector cards via a non-exported `FileProvider` showing aircraft photo, specs, rarity, and origin–destination route without exposing GPS or station coordinates.
+- **Instant Bilingual UI (`ES` / `EN`):**
+  - Switch seamlessly between **English** and **Spanish** at any time from the top-bar `EN / ES` pill or **Records → Profile & Badges** without restarting the app or interrupting the BLE stream. Language preference persists locally in `station.json`.
+- **Privacy & Security (OWASP MASVS Hardened):**
+  - `BLUETOOTH_SCAN` declared with `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, **zero cleartext `http://` URLs**, **zero GPS or station coordinates transmitted over the network**, strict HTTPS redirect host allowlist (`api.planespotters.net`, `*.plnspttrs.net`, `hexdb.io`, `api.adsbdb.com`, `*airport-data.com`), and a persistent **Live / Offline** network toggle in the top bar.
+  - Built-in one-tap GitHub Releases updater (over HTTPS with mandatory SHA-256 verification, package name check, anti-rollback protection, and signing-certificate matching before launching the Android installer) plus **Obtainium** compatibility.
 
 ---
 
-## 4. Capturas de pantalla de la app (entorno simulado Android 15)
+## 3. Getting Started
 
-| Radar (Mapa offline + Estelas + 7700) | Radar Polar (Cobertura 360°) | Pokédex de Modelos (`★ Watchlist`) |
+1. **Power on the Heltec V3 and note the BLE PIN:** when booted with an antenna attached, the OLED displays a 6-digit `BLE PIN` while waiting to pair (automatically cleared once connected).
+2. **Pair and set your station location:** open **AvioDex** on Android, grant nearby Bluetooth and notification permissions, and enter the 6-digit PIN when prompted for `AvioDex-V3`. On first launch, choose **Use device GPS** (one-time local fix, no continuous background tracking) or enter coordinates manually to center the radar and compute real distances.
+3. **One-shot sync (`Offline` mode):** on startup, `NetworkGate` performs a single HTTPS pass to fetch pending photos, routes, and release metadata, then locks network access for the rest of the session (you can trigger a manual one-shot sync anytime from the top-right refresh button).
+4. **Explore the four tabs:** **Radar** (Map/Polar, Routes, Coverage, Labels), **Live** (active traffic), **Pokédex** (114 models, Watchlist, full aircraft archive, Collector Card export), and **Records** (Profile, 56 Badges, `ES / EN` selector, Station coordinates, Hall of Fame, Top 5).
+
+---
+
+## 4. Real-World Captures (Heltec V3 + Google Pixel 10)
+
+The captures below were recorded live on a **Google Pixel 10** connected over encrypted BLE to the **Heltec WiFi LoRa 32 V3** (shown with the Spanish UI; the app switches live between English and Spanish).
+
+| Polar Radar & 360° Antenna Coverage | Live Traffic Feed (Routes & Photos) | Model Pokédex (`26 / 114`) |
 | :---: | :---: | :---: |
-| <img src="docs/screenshots/01_radar_mapa.png" width="240" alt="Radar Mapa AvioDex" /> | <img src="docs/screenshots/02_radar_polar.png" width="240" alt="Radar Polar AvioDex" /> | <img src="docs/screenshots/03_pokedex_modelos.png" width="240" alt="Pokédex Modelos AvioDex" /> |
-| **Perfil y 20 Medallas** | **Hall de la Fama y Top 5** | **Carta Coleccionable PNG** |
-| <img src="docs/screenshots/04_perfil_medallas.png" width="240" alt="Perfil y Medallas" /> | <img src="docs/screenshots/05_hall_of_fame.png" width="240" alt="Hall de la Fama" /> | <img src="docs/screenshots/06_collector_card.png" width="240" alt="Carta Coleccionable PNG" /> |
+| <img src="docs/screenshots/real/pixel10_01_polar_coverage.png" width="230" alt="Google Pixel 10 live Polar Radar and 360-degree coverage" /> | <img src="docs/screenshots/real/pixel10_02_live_feed.png" width="230" alt="Google Pixel 10 Live ADS-B aircraft feed" /> | <img src="docs/screenshots/real/pixel10_03_pokedex_models.png" width="230" alt="Google Pixel 10 Aircraft Model Pokédex" /> |
+| **Captured Aircraft Archive (301 Aircraft)** | **Spotter Profile & Badges (`35 / 56`)** | **Hall of Fame & Top 5 Rankings** |
+| <img src="docs/screenshots/real/pixel10_04_pokedex_aircraft.png" width="230" alt="Google Pixel 10 Captured Aircraft List" /> | <img src="docs/screenshots/real/pixel10_05_profile_badges.png" width="230" alt="Google Pixel 10 Spotter Profile and Badges" /> | <img src="docs/screenshots/real/pixel10_06_hall_of_fame.png" width="230" alt="Google Pixel 10 Hall of Fame and Top 5 Rankings" /> |
 
 ---
 
-## 5. Créditos y desarrollo asistido por IA
+## 5. App Simulation Gallery (Android 15 — English UI)
 
-- **Proyecto base:** [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb), creado por **Salvatore Sanfilippo (`antirez`)**.
-- **Adaptación Heltec V3, BLE y pruebas en hardware:** [`ea1fwg-ast`](https://github.com/ea1fwg-ast).
-- **Desarrollo asistido por IA:** portado del firmware, arquitectura BLE segura, aplicación Android **AvioDex** y batería de pruebas realizados con **Antigravity** (asistente agéntico de IA de **Google DeepMind** impulsado por la familia de modelos **Gemini**).
+Simulated Android 15 test runs demonstrating the English interface with synthetic ADS-B traffic, emergency squawk alert, and bilingual profile controls.
+
+| Radar Map (Offline Vector Map + 7700 Alert) | Model Pokédex (English UI) | Spotter Profile, `ES / EN` Switcher & Badges |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/sim/sim_01_radar_map.png" width="230" alt="Android 15 simulation Radar Map in English" /> | <img src="docs/screenshots/sim/sim_02_pokedex_models.png" width="230" alt="Android 15 simulation Model Pokédex in English" /> | <img src="docs/screenshots/sim/sim_03_profile_badges.png" width="230" alt="Android 15 simulation Profile and Badges in English" /> |
 
 ---
 
-## Licencia
+## 6. Building the APK & Automated Releases
 
-Al igual que el proyecto original [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb), este proyecto se distribuye bajo la **Licencia MIT** (ver [`LICENSE`](LICENSE)). Los componentes de terceros incluidos en el firmware conservan sus propios avisos en [`firmware/NOTICES.txt`](firmware/NOTICES.txt).
+- **Android Studio / Gradle:** open `aviodex_android/` and run `gradle assembleDebug` or `gradle assembleRelease` (release signing optionally reads a local `keystore.properties` file excluded from Git via `.gitignore`).
+- **GitHub Actions CI & Releases:**
+  - [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) builds Debug and Release APKs on pushes touching `aviodex_android/**`.
+  - [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) publishes signed GitHub Releases with `SHA256SUMS.txt` when a `v*.*.*` tag is pushed (configure optional repository secrets `AVIODEX_KEYSTORE_BASE64`, `AVIODEX_STORE_PASSWORD`, `AVIODEX_KEY_ALIAS`, `AVIODEX_KEY_PASSWORD` for consistent release signing).
+  - Compatible with **Obtainium** using `https://github.com/ea1fwg-ast/Aviodex`.
+
+---
+
+## 7. Credits & AI-Assisted Development
+
+- **Upstream project:** [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb), created by **Salvatore Sanfilippo (`antirez`)**.
+- **Heltec V3 port, BLE integration, and field hardware testing:** [`ea1fwg-ast`](https://github.com/ea1fwg-ast).
+- **AI-assisted development:** firmware porting, secure BLE architecture, **AvioDex** Android application, and end-to-end verification were built with **Antigravity** (agentic AI assistant by **Google DeepMind**, powered by the **Gemini** model family).
+
+---
+
+## License
+
+Like the upstream [`antirez/sx1262-adsb`](https://github.com/antirez/sx1262-adsb) project, this repository is distributed under the **MIT License** (see [`LICENSE`](LICENSE)). Third-party firmware components retain their original notices in [`firmware/NOTICES.txt`](firmware/NOTICES.txt).
