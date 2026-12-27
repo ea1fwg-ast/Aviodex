@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Warning
@@ -88,6 +89,7 @@ fun RadarScreen(
     defaultShowCoverage: Boolean = true,
     defaultLabelMode: RadarLabelMode = RadarLabelMode.STD,
     defaultPolarRangeKm: Int = 100,
+    defaultPolarCompass: Boolean = true,
     onOpenAircraft: (AircraftRecord) -> Unit = {}
 ) {
     val units = LocalUnitSystem.current
@@ -213,6 +215,7 @@ fun RadarScreen(
                     showCoverage = showCoverage,
                     labelMode = labelMode,
                     defaultPolarRangeKm = defaultPolarRangeKm,
+                    defaultPolarCompass = defaultPolarCompass,
                     onSelectIcao = { selectedIcao = it }
                 )
             }
@@ -691,10 +694,21 @@ private fun PolarRadarView(
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
     defaultPolarRangeKm: Int = 100,
+    defaultPolarCompass: Boolean = true,
     onSelectIcao: (String) -> Unit
 ) {
     val rangesKm = listOf(25, 50, 100, 200)
     var rangeKm by remember(defaultPolarRangeKm) { mutableIntStateOf(defaultPolarRangeKm) }
+    var compassMode by remember(defaultPolarCompass) { mutableStateOf(defaultPolarCompass) }
+    val compass = rememberCompassAzimuth(
+        enabled = compassMode,
+        stationLat = stationLat,
+        stationLon = stationLon
+    )
+    val activeHeadingDeg = if (compassMode && compass.available) compass.azimuthDeg else 0f
+    val thetaRad = Math.toRadians(activeHeadingDeg.toDouble())
+    val cosT = cos(thetaRad).toFloat()
+    val sinT = kotlin.math.sin(thetaRad).toFloat()
 
     val centerLat = stationLat
     val centerLon = stationLon
@@ -735,6 +749,15 @@ private fun PolarRadarView(
             setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
         }
     }
+    val northPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#F87171")
+            textSize = 29f
+            isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -755,7 +778,7 @@ private fun PolarRadarView(
                 .fillMaxWidth()
                 .weight(1f)
                 .clipToBounds()
-                .pointerInput(positioned, rangeKm, centerLat, centerLon) {
+                .pointerInput(positioned, rangeKm, centerLat, centerLon, activeHeadingDeg) {
                     detectTapGestures { tap ->
                         val radiusPx = min(size.width, size.height) * 0.45f
                         val cx = size.width / 2f
@@ -768,9 +791,8 @@ private fun PolarRadarView(
                             val lon = ac.lon ?: continue
                             val dxKm = (lon - centerLon) * 111.32 * cosLat
                             val dyKm = (lat - centerLat) * 110.57
-                            val px = cx + (dxKm / rangeKm).toFloat() * radiusPx
-                            val py = cy - (dyKm / rangeKm).toFloat() * radiusPx
-                            val d = hypot(tap.x - px, tap.y - py)
+                            val pt = polarProject(dxKm, dyKm, rangeKm, radiusPx, cx, cy, cosT, sinT)
+                            val d = hypot(tap.x - pt.x, tap.y - pt.y)
                             if (d < bestDist) {
                                 bestDist = d
                                 bestIcao = ac.icao
@@ -802,15 +824,39 @@ private fun PolarRadarView(
                     )
                 }
 
-                val diag = maxR * 0.7071f
-                drawLine(Color(0xAA60A5FA), Offset(cx - diag, cy - diag), Offset(cx + diag, cy + diag), strokeWidth = 2.0f)
-                drawLine(Color(0xAA60A5FA), Offset(cx - diag, cy + diag), Offset(cx + diag, cy - diag), strokeWidth = 2.0f)
-                drawLine(Color(0xFF60A5FA), Offset(cx - maxR, cy), Offset(cx + maxR, cy), strokeWidth = 2.6f)
-                drawLine(Color(0xFF60A5FA), Offset(cx, cy - maxR), Offset(cx, cy + maxR), strokeWidth = 2.6f)
-                drawContext.canvas.nativeCanvas.drawText("N", cx - 9f, cy - maxR - 10f, cardinalPaint)
-                drawContext.canvas.nativeCanvas.drawText("S", cx - 9f, cy + maxR + 26f, cardinalPaint)
-                drawContext.canvas.nativeCanvas.drawText("E", cx + maxR + 8f, cy + 9f, cardinalPaint)
-                drawContext.canvas.nativeCanvas.drawText("W", cx - maxR - 28f, cy + 9f, cardinalPaint)
+                for (deg in listOf(0.0, 45.0, 90.0, 135.0)) {
+                    val rad = Math.toRadians(deg - activeHeadingDeg)
+                    val sx = (kotlin.math.sin(rad) * maxR).toFloat()
+                    val sy = (cos(rad) * maxR).toFloat()
+                    val isCardinal = (deg == 0.0 || deg == 90.0)
+                    drawLine(
+                        color = if (isCardinal) Color(0xFF60A5FA) else Color(0xAA60A5FA),
+                        start = Offset(cx - sx, cy + sy),
+                        end = Offset(cx + sx, cy - sy),
+                        strokeWidth = if (isCardinal) 2.6f else 2.0f
+                    )
+                }
+
+                val cardinals = listOf("N" to 0.0, "E" to 90.0, "S" to 180.0, "W" to 270.0)
+                val labelR = maxR + 22f
+                for ((lbl, brgDeg) in cardinals) {
+                    val rad = Math.toRadians(brgDeg - activeHeadingDeg)
+                    val lx = cx + (kotlin.math.sin(rad) * labelR).toFloat() - 9f
+                    val ly = cy - (cos(rad) * labelR).toFloat() + 9f
+                    val paint = if (lbl == "N" && activeHeadingDeg != 0f) northPaint else cardinalPaint
+                    drawContext.canvas.nativeCanvas.drawText(lbl, lx, ly, paint)
+                }
+
+                if (compassMode && compass.available) {
+                    val lubber = Path().apply {
+                        moveTo(cx, cy - maxR + 2f)
+                        lineTo(cx - 8f, cy - maxR + 15f)
+                        lineTo(cx + 8f, cy - maxR + 15f)
+                        close()
+                    }
+                    drawPath(lubber, color = Color(0xFFFBBF24))
+                }
+
                 drawCircle(color = Color(0xFF60A5FA), radius = 7f, center = Offset(cx, cy))
                 drawCircle(color = Color.White, radius = 3.5f, center = Offset(cx, cy))
 
@@ -818,7 +864,7 @@ private fun PolarRadarView(
                     val rosePath = Path()
                     for (i in 0 until 36) {
                         val rKm = coverageSectorsKm.getOrElse(i) { 0.0 }.coerceAtLeast(1.0)
-                        val brgRad = Math.toRadians(i * 10.0 + 5.0)
+                        val brgRad = Math.toRadians(i * 10.0 + 5.0 - activeHeadingDeg)
                         val rPx = (rKm / rangeKm).toFloat() * maxR
                         val rx = cx + (kotlin.math.sin(brgRad) * rPx).toFloat()
                         val ry = cy - (cos(brgRad) * rPx).toFloat()
@@ -840,16 +886,22 @@ private fun PolarRadarView(
                         for (i in 1 until ac.trail.size) {
                             val p0 = ac.trail[i - 1]
                             val p1 = ac.trail[i]
-                            val x0 = cx + ((p0.lon - centerLon) * 111.32 * cosLat / rangeKm).toFloat() * maxR
-                            val y0 = cy - ((p0.lat - centerLat) * 110.57 / rangeKm).toFloat() * maxR
-                            val x1 = cx + ((p1.lon - centerLon) * 111.32 * cosLat / rangeKm).toFloat() * maxR
-                            val y1 = cy - ((p1.lat - centerLat) * 110.57 / rangeKm).toFloat() * maxR
+                            val pt0 = polarProject(
+                                (p0.lon - centerLon) * 111.32 * cosLat,
+                                (p0.lat - centerLat) * 110.57,
+                                rangeKm, maxR, cx, cy, cosT, sinT
+                            )
+                            val pt1 = polarProject(
+                                (p1.lon - centerLon) * 111.32 * cosLat,
+                                (p1.lat - centerLat) * 110.57,
+                                rangeKm, maxR, cx, cy, cosT, sinT
+                            )
                             val segColor = if (ac.isEmergency) Color(0xCCEF4444)
                             else altitudeTrailColor(p1.altFt ?: ac.lastAltFt)
                             drawLine(
                                 color = segColor,
-                                start = Offset(x0, y0),
-                                end = Offset(x1, y1),
+                                start = pt0,
+                                end = pt1,
                                 strokeWidth = if (isSel) 4f else 2.8f
                             )
                         }
@@ -857,9 +909,10 @@ private fun PolarRadarView(
 
                     val dxKm = (lon - centerLon) * 111.32 * cosLat
                     val dyKm = (lat - centerLat) * 110.57
-                    val px = cx + (dxKm / rangeKm).toFloat() * maxR
-                    val py = cy - (dyKm / rangeKm).toFloat() * maxR
-                    val heading = (ac.trackDeg ?: 0).toFloat()
+                    val pt = polarProject(dxKm, dyKm, rangeKm, maxR, cx, cy, cosT, sinT)
+                    val px = pt.x
+                    val py = pt.y
+                    val heading = (ac.trackDeg ?: 0).toFloat() - activeHeadingDeg
                     val planeColor = when {
                         ac.isEmergency -> Color(0xFFEF4444)
                         isSel -> Color(0xFFFBBF24)
@@ -908,6 +961,31 @@ private fun PolarRadarView(
                 }
             }
 
+            val compassActive = compassMode && compass.available
+            FilterChip(
+                selected = compassActive,
+                onClick = { compassMode = !compassMode },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Explore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        if (compassActive) {
+                            s("Brújula ${activeHeadingDeg.toInt()}°", "Compass ${activeHeadingDeg.toInt()}°")
+                        } else {
+                            s("Norte fijo", "North-Up")
+                        }
+                    )
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+            )
+
             if (positioned.isEmpty()) {
                 Text(
                     text = if (liveFeed.isEmpty()) {
@@ -924,6 +1002,21 @@ private fun PolarRadarView(
             }
         }
     }
+}
+
+private fun polarProject(
+    dxKm: Double,
+    dyKm: Double,
+    rangeKm: Int,
+    maxR: Float,
+    cx: Float,
+    cy: Float,
+    cosT: Float,
+    sinT: Float
+): Offset {
+    val u = (dxKm / rangeKm).toFloat() * maxR
+    val v = -(dyKm / rangeKm).toFloat() * maxR
+    return Offset(cx + u * cosT + v * sinT, cy - u * sinT + v * cosT)
 }
 
 private fun mercX(lon: Double): Double = (lon + 180.0) / 360.0

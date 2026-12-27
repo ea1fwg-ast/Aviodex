@@ -88,6 +88,7 @@ fun AvioDexScreen(
     onSetDefaultShowCoverage: (Boolean) -> Unit = {},
     onSetDefaultLabelMode: (RadarLabelMode) -> Unit = {},
     onSetDefaultPolarRangeKm: (Int) -> Unit = {},
+    onSetDefaultPolarCompass: (Boolean) -> Unit = {},
     onSelectUnitSystem: (UnitSystem) -> Unit = {},
     onPruneStaleLive: () -> Unit = {},
     onToggleWatchlist: (String) -> Unit = {},
@@ -152,6 +153,7 @@ fun AvioDexScreen(
             onSetDefaultShowCoverage = onSetDefaultShowCoverage,
             onSetDefaultLabelMode = onSetDefaultLabelMode,
             onSetDefaultPolarRangeKm = onSetDefaultPolarRangeKm,
+            onSetDefaultPolarCompass = onSetDefaultPolarCompass,
             onUpdateStation = onUpdateStation,
             onRequestGpsStation = onRequestGpsStation,
             onResetCoverage = onResetCoverage,
@@ -403,6 +405,7 @@ fun AvioDexScreen(
                     defaultShowCoverage = state.defaultShowCoverage,
                     defaultLabelMode = state.defaultLabelMode,
                     defaultPolarRangeKm = state.defaultPolarRangeKm,
+                    defaultPolarCompass = state.defaultPolarCompass,
                     onOpenAircraft = { inspectedIcao = it.icao }
                 )
                 1 -> {

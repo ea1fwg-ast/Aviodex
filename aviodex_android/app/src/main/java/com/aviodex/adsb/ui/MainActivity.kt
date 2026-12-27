@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
                         onSetDefaultShowCoverage = { repository.setDefaultShowCoverage(it) },
                         onSetDefaultLabelMode = { repository.setDefaultLabelMode(it) },
                         onSetDefaultPolarRangeKm = { repository.setDefaultPolarRangeKm(it) },
+                        onSetDefaultPolarCompass = { repository.setDefaultPolarCompass(it) },
                         onSelectUnitSystem = { repository.setUnitSystem(it) },
                         onPruneStaleLive = { repository.pruneStaleLive() },
                         onToggleWatchlist = { typeCode ->

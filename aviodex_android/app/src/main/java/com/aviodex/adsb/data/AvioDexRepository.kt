@@ -55,6 +55,7 @@ data class AvioDexUiState(
     val defaultShowCoverage: Boolean = true,
     val defaultLabelMode: RadarLabelMode = RadarLabelMode.STD,
     val defaultPolarRangeKm: Int = 100,
+    val defaultPolarCompass: Boolean = true,
     val unitSystem: UnitSystem = UnitSystem.AVIATION,
     val coverageSectorsKm: List<Double> = List(36) { 0.0 },
     val watchlistModels: Set<String> = emptySet(),
@@ -107,6 +108,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
     private var defaultShowCoverage = true
     private var defaultLabelMode = RadarLabelMode.STD
     private var defaultPolarRangeKm = 100
+    private var defaultPolarCompass = true
     private var unitSystem = UnitSystem.AVIATION
 
     private var notifiedLevel = 1
@@ -274,6 +276,14 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 25, 50, 100, 200 -> rangeKm
                 else -> 100
             }
+            saveStationLocked()
+            emitStateLocked()
+        }
+    }
+
+    fun setDefaultPolarCompass(enabled: Boolean) {
+        synchronized(lock) {
+            defaultPolarCompass = enabled
             saveStationLocked()
             emitStateLocked()
         }
@@ -738,6 +748,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
             defaultShowCoverage = defaultShowCoverage,
             defaultLabelMode = defaultLabelMode,
             defaultPolarRangeKm = defaultPolarRangeKm,
+            defaultPolarCompass = defaultPolarCompass,
             unitSystem = unitSystem,
             coverageSectorsKm = coverageSectors.toList(),
             watchlistModels = watchlistModels.toSet(),
@@ -919,6 +930,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 25, 50, 100, 200 -> o.optInt("defaultPolarRangeKm", 100)
                 else -> 100
             }
+            defaultPolarCompass = o.optBoolean("defaultPolarCompass", true)
             unitSystem = UnitSystem.fromCode(o.optString("units", "aviation"))
             AppUnits.current = unitSystem
         } catch (_: Exception) {
@@ -941,6 +953,7 @@ class AvioDexRepository private constructor(private val appContext: Context) {
                 put("defaultShowCoverage", defaultShowCoverage)
                 put("defaultLabelMode", defaultLabelMode.code)
                 put("defaultPolarRangeKm", defaultPolarRangeKm)
+                put("defaultPolarCompass", defaultPolarCompass)
                 put("units", unitSystem.code)
             }
             val tmp = File(appContext.filesDir, "station.json.tmp")

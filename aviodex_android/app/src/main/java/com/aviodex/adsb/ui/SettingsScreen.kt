@@ -63,6 +63,7 @@ fun SettingsScreen(
     onSetDefaultShowCoverage: (Boolean) -> Unit,
     onSetDefaultLabelMode: (RadarLabelMode) -> Unit,
     onSetDefaultPolarRangeKm: (Int) -> Unit,
+    onSetDefaultPolarCompass: (Boolean) -> Unit,
     onUpdateStation: (Double, Double) -> Unit,
     onRequestGpsStation: () -> Unit,
     onResetCoverage: () -> Unit,
@@ -240,6 +241,11 @@ fun SettingsScreen(
                     label = s("Mostrar cobertura 360° por defecto", "Show 360° coverage by default"),
                     checked = state.defaultShowCoverage,
                     onCheckedChange = onSetDefaultShowCoverage
+                )
+                SettingsSwitchRow(
+                    label = s("Brújula Polar (Heading-Up) por defecto", "Polar Compass (Heading-Up) by default"),
+                    checked = state.defaultPolarCompass,
+                    onCheckedChange = onSetDefaultPolarCompass
                 )
 
                 Text(
