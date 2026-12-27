@@ -71,16 +71,30 @@ object AircraftEnricher {
     private val CALLSIGN_ROUTE_REGEX = Regex("^[A-Z0-9]{3,8}$")
     private val IATA_REGEX = Regex("^[A-Z]{3}$")
     private val AIRPORT_DATA_ID_REGEX = Regex("/([0-9]{5,12})\\.jpg(?:\\?.*)?$")
-    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val inFlightPhoto = ConcurrentHashMap.newKeySet<String>()
+    private val inFlightRoute = ConcurrentHashMap.newKeySet<String>()
     private val airportCache = ConcurrentHashMap<String, AirportInfo>()
 
-    fun tryBegin(icao: String): Boolean {
+    fun tryBegin(icao: String): Boolean = tryBeginPhoto(icao)
+
+    fun finish(icao: String) = finishPhoto(icao)
+
+    fun tryBeginPhoto(icao: String): Boolean {
         if (!ICAO_REGEX.matches(icao)) return false
-        return inFlight.add(icao)
+        return inFlightPhoto.add(icao)
     }
 
-    fun finish(icao: String) {
-        inFlight.remove(icao)
+    fun finishPhoto(icao: String) {
+        inFlightPhoto.remove(icao)
+    }
+
+    fun tryBeginRoute(key: String): Boolean {
+        if (key.isBlank()) return false
+        return inFlightRoute.add(key)
+    }
+
+    fun finishRoute(key: String) {
+        inFlightRoute.remove(key)
     }
 
     suspend fun fetchHexDb(icao: String): HexDbMeta? {
@@ -291,7 +305,7 @@ object AircraftEnricher {
     }
 
     private suspend fun fetchRouteFromAdsbDb(callsign: String): FlightRouteMeta? {
-        val jsonText = httpsGetText("https://api.adsbdb.com/v0/callsign/$callsign") ?: return null
+        val jsonText = httpsGetText("https://api.adsbdb.com/v0/callsign/$callsign", connectTimeoutMs = 4500, readTimeoutMs = 5000) ?: return null
         return try {
             val root = JSONObject(jsonText)
             val fr = root.optJSONObject("response")?.optJSONObject("flightroute") ?: return null
@@ -329,7 +343,7 @@ object AircraftEnricher {
     }
 
     private suspend fun fetchRouteFromHexDb(callsign: String): FlightRouteMeta? {
-        val jsonText = httpsGetText("https://hexdb.io/api/v1/route/iata/$callsign") ?: return null
+        val jsonText = httpsGetText("https://hexdb.io/api/v1/route/iata/$callsign", connectTimeoutMs = 4500, readTimeoutMs = 5000) ?: return null
         return try {
             val obj = JSONObject(jsonText)
             val routeStr = sanitizeText(obj.optString("route", ""), 24).uppercase(Locale.ROOT)
@@ -359,7 +373,7 @@ object AircraftEnricher {
     private suspend fun resolveAirportCached(iata: String): AirportInfo? {
         if (!IATA_REGEX.matches(iata)) return null
         airportCache[iata]?.let { return it }
-        val jsonText = httpsGetText("https://hexdb.io/api/v1/airport/iata/$iata") ?: return null
+        val jsonText = httpsGetText("https://hexdb.io/api/v1/airport/iata/$iata", connectTimeoutMs = 4500, readTimeoutMs = 5000) ?: return null
         return try {
             val o = JSONObject(jsonText)
             val info = AirportInfo(
@@ -414,15 +428,24 @@ object AircraftEnricher {
         return nowMs
     }
 
-    private suspend fun httpsGetText(urlStr: String): String? {
-        val bytes = httpsGetBytes(urlStr, MAX_JSON_BYTES) ?: return null
+    private suspend fun httpsGetText(
+        urlStr: String,
+        connectTimeoutMs: Int = 6000,
+        readTimeoutMs: Int = 7000
+    ): String? {
+        val bytes = httpsGetBytes(urlStr, MAX_JSON_BYTES, connectTimeoutMs, readTimeoutMs) ?: return null
         return bytes.toString(Charsets.UTF_8)
     }
 
-    private suspend fun httpsGetBytes(urlStr: String, maxBytes: Int): ByteArray? {
+    private suspend fun httpsGetBytes(
+        urlStr: String,
+        maxBytes: Int,
+        connectTimeoutMs: Int = 6000,
+        readTimeoutMs: Int = 7000
+    ): ByteArray? {
         for (attempt in 0..1) {
             if (!NetworkGate.isOpen()) return null
-            val outcome = httpsGetBytesOnce(urlStr, maxBytes)
+            val outcome = httpsGetBytesOnce(urlStr, maxBytes, connectTimeoutMs, readTimeoutMs)
             if (outcome.bytes != null) return outcome.bytes
             if (!outcome.retryable || attempt == 1) return null
             delay(250L)
@@ -432,7 +455,12 @@ object AircraftEnricher {
 
     private data class FetchOutcome(val bytes: ByteArray?, val retryable: Boolean)
 
-    private fun httpsGetBytesOnce(startUrl: String, maxBytes: Int): FetchOutcome {
+    private fun httpsGetBytesOnce(
+        startUrl: String,
+        maxBytes: Int,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int
+    ): FetchOutcome {
         var currentUrl = validateAllowedUrl(startUrl) ?: return FetchOutcome(null, false)
         for (hop in 0..MAX_REDIRECTS) {
             if (!NetworkGate.isOpen()) return FetchOutcome(null, false)
@@ -441,8 +469,8 @@ object AircraftEnricher {
                 conn = (currentUrl.openConnection() as? HttpsURLConnection)
                     ?: return FetchOutcome(null, false)
                 conn.instanceFollowRedirects = false
-                conn.connectTimeout = 6000
-                conn.readTimeout = 7000
+                conn.connectTimeout = connectTimeoutMs
+                conn.readTimeout = readTimeoutMs
                 conn.setRequestProperty("User-Agent", USER_AGENT)
                 conn.setRequestProperty("Accept", "application/json,image/jpeg,*/*")
                 val code = conn.responseCode

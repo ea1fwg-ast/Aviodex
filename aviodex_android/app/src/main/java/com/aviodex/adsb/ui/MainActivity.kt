@@ -90,7 +90,13 @@ class MainActivity : ComponentActivity() {
                     gpsLocating = gpsLocating,
                     onManualSync = {
                         lifecycleScope.launch(Dispatchers.IO) {
-                            NetworkGate.runOneShotSync(applicationContext, repository, maxItems = 60, clearBackoff = true)
+                            NetworkGate.runOneShotSync(
+                                applicationContext,
+                                repository,
+                                maxItems = 40,
+                                clearBackoff = true,
+                                userInitiated = true
+                            )
                         }
                     },
                     onToggleLiveNetwork = {

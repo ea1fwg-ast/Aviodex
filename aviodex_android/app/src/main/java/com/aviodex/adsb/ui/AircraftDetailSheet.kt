@@ -392,9 +392,10 @@ fun AircraftDetailSheet(
             Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = {
+                    val fresh = AvioDexRepository.getInstance(context).getRecord(record.icao) ?: record
                     val file = CollectorCardExporter.shareAircraftCard(
                         context = context,
-                        record = record,
+                        record = fresh,
                         modelPhotoPaths = modelPhotoPaths,
                         spotterRankTitle = spotterRankTitle
                     )

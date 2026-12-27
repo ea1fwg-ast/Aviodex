@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -96,6 +98,7 @@ fun RadarScreen(
     onOpenAircraft: (AircraftRecord) -> Unit = {}
 ) {
     var mapMode by remember { mutableStateOf(true) }
+    var showRoutes by remember { mutableStateOf(true) }
     var showTrails by remember { mutableStateOf(true) }
     var showCoverage by remember { mutableStateOf(true) }
     var labelMode by remember { mutableStateOf(RadarLabelMode.STD) }
@@ -150,34 +153,41 @@ fun RadarScreen(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FilterChip(
                 selected = mapMode,
                 onClick = { mapMode = true },
-                label = { Text("Mapa") }
+                label = { Text("Mapa", maxLines = 1) }
             )
             FilterChip(
                 selected = !mapMode,
                 onClick = { mapMode = false },
-                label = { Text("Polar") }
+                label = { Text("Polar", maxLines = 1) }
+            )
+            FilterChip(
+                selected = showRoutes,
+                onClick = { showRoutes = !showRoutes },
+                label = { Text("Rutas", maxLines = 1) }
             )
             FilterChip(
                 selected = showTrails,
                 onClick = { showTrails = !showTrails },
-                label = { Text("Estelas") }
+                label = { Text("Estelas", maxLines = 1) }
             )
             FilterChip(
                 selected = showCoverage,
                 onClick = { showCoverage = !showCoverage },
-                label = { Text("Cobertura") }
+                label = { Text("Cobertura", maxLines = 1) }
             )
             FilterChip(
                 selected = labelMode != RadarLabelMode.MIN,
                 onClick = { labelMode = labelMode.next() },
-                label = { Text(labelMode.label) }
+                label = { Text(labelMode.label, maxLines = 1) }
             )
         }
 
@@ -196,6 +206,7 @@ fun RadarScreen(
                     stationLon = stationLon,
                     coverageSectorsKm = coverageSectorsKm,
                     watchlistModels = watchlistModels,
+                    showRoutes = showRoutes,
                     showTrails = showTrails,
                     showCoverage = showCoverage,
                     labelMode = labelMode,
@@ -210,6 +221,7 @@ fun RadarScreen(
                     stationLon = stationLon,
                     coverageSectorsKm = coverageSectorsKm,
                     watchlistModels = watchlistModels,
+                    showRoutes = showRoutes,
                     showTrails = showTrails,
                     showCoverage = showCoverage,
                     labelMode = labelMode,
@@ -337,6 +349,7 @@ private fun OfflineMapView(
     stationLon: Double,
     coverageSectorsKm: List<Double>,
     watchlistModels: Set<String>,
+    showRoutes: Boolean,
     showTrails: Boolean,
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
@@ -371,6 +384,15 @@ private fun OfflineMapView(
         Paint().apply {
             color = android.graphics.Color.WHITE
             textSize = 28f
+            isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
+        }
+    }
+    val routeLabelPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#34D399")
+            textSize = 23f
             isAntiAlias = true
             isFakeBoldText = true
             setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
@@ -596,6 +618,14 @@ private fun OfflineMapView(
 
                 val tag = formatRadarLabel(ac, isWatch, labelMode)
                 drawContext.canvas.nativeCanvas.drawText(tag, px + 14f, py + 6f, planeLabelPaint)
+                if (showRoutes && ac.hasCurrentRoute) {
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "${ac.originIata}→${ac.destIata}",
+                        px + 14f,
+                        py + 31f,
+                        routeLabelPaint
+                    )
+                }
             }
             }
         }
@@ -667,6 +697,7 @@ private fun PolarRadarView(
     stationLon: Double,
     coverageSectorsKm: List<Double>,
     watchlistModels: Set<String>,
+    showRoutes: Boolean,
     showTrails: Boolean,
     showCoverage: Boolean,
     labelMode: RadarLabelMode,
@@ -682,6 +713,15 @@ private fun PolarRadarView(
         Paint().apply {
             color = android.graphics.Color.WHITE
             textSize = 28f
+            isAntiAlias = true
+            isFakeBoldText = true
+            setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
+        }
+    }
+    val routeLabelPaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.parseColor("#34D399")
+            textSize = 23f
             isAntiAlias = true
             isFakeBoldText = true
             setShadowLayer(4f, 0f, 0f, android.graphics.Color.BLACK)
@@ -866,6 +906,14 @@ private fun PolarRadarView(
 
                     val tag = formatRadarLabel(ac, isWatch, labelMode)
                     drawContext.canvas.nativeCanvas.drawText(tag, px + 14f, py + 6f, labelPaint)
+                    if (showRoutes && ac.hasCurrentRoute) {
+                        drawContext.canvas.nativeCanvas.drawText(
+                            "${ac.originIata}→${ac.destIata}",
+                            px + 14f,
+                            py + 31f,
+                            routeLabelPaint
+                        )
+                    }
                 }
                 }
             }
@@ -936,7 +984,6 @@ private fun formatRadarLabel(
         }
         RadarLabelMode.FULL -> buildString {
             append(prefix).append(base)
-            if (ac.hasCurrentRoute) append(" ${ac.originIata}→${ac.destIata}")
             if (ac.typeCode.isNotEmpty()) append(" [${ac.typeCode}]")
             ac.lastAltFt?.let { append(" FL${it / 100}") }
             ac.groundSpeedKt?.let { append(" ${it}kt") }

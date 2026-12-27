@@ -6,16 +6,22 @@ import com.aviodex.adsb.notify.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class SyncPhase {
     IDLE,
@@ -41,13 +47,22 @@ data class SingleSyncResult(
 
 object NetworkGate {
     private const val NEGATIVE_COOLDOWN_MS = 5 * 60 * 1000L
-    private val gateOpen = AtomicBoolean(false)
+    private val openLeases = AtomicInteger(0)
+    private val batchRunning = AtomicBoolean(false)
     private val abortEnrichment = AtomicBoolean(false)
-    private val workerStarted = AtomicBoolean(false)
-    private val queuedIcaos = ConcurrentHashMap.newKeySet<String>()
+    private val otaExclusive = AtomicBoolean(false)
+    private val livePendingCount = AtomicInteger(0)
+    private val photoWorkerStarted = AtomicBoolean(false)
+
+    private val routeSemaphore = Semaphore(2)
+    private val photoSemaphore = Semaphore(1)
+
+    private val queuedRoutes = ConcurrentHashMap.newKeySet<String>()
+    private val queuedPhotos = ConcurrentHashMap.newKeySet<String>()
     private val negativePhotoBackoff = ConcurrentHashMap<String, Long>()
     private val negativeRouteBackoff = ConcurrentHashMap<String, Long>()
-    private val liveQueue = Channel<Pair<Context, Pair<AvioDexRepository, String>>>(
+
+    private val livePhotoQueue = Channel<Pair<Context, Pair<AvioDexRepository, String>>>(
         capacity = 32,
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
@@ -56,7 +71,26 @@ object NetworkGate {
     private val _status = MutableStateFlow(NetworkStatus())
     val status: StateFlow<NetworkStatus> = _status.asStateFlow()
 
-    fun isOpen(): Boolean = gateOpen.get()
+    fun isOpen(): Boolean = openLeases.get() > 0
+
+    private fun acquireLease(label: String = "") {
+        openLeases.incrementAndGet()
+        _status.value = _status.value.copy(
+            phase = SyncPhase.SYNCING,
+            activeLiveLabel = if (label.isNotEmpty()) label else _status.value.activeLiveLabel
+        )
+    }
+
+    private fun releaseLease() {
+        val remaining = openLeases.decrementAndGet().coerceAtLeast(0)
+        if (remaining == 0) {
+            _status.value = _status.value.copy(
+                phase = SyncPhase.LOCKED_OFFLINE,
+                activeLiveLabel = "",
+                lastSyncMs = System.currentTimeMillis()
+            )
+        }
+    }
 
     fun setLiveMode(enabled: Boolean) {
         _status.value = _status.value.copy(
@@ -64,11 +98,12 @@ object NetworkGate {
             activeLiveLabel = if (enabled) _status.value.activeLiveLabel else ""
         )
         if (!enabled) {
-            queuedIcaos.clear()
-            while (liveQueue.tryReceive().isSuccess) {
+            queuedRoutes.clear()
+            queuedPhotos.clear()
+            while (livePhotoQueue.tryReceive().isSuccess) {
                 // Drain queued items when user switches to strict offline
             }
-            if (!gateOpen.get()) {
+            if (openLeases.get() == 0) {
                 _status.value = _status.value.copy(phase = SyncPhase.LOCKED_OFFLINE)
             }
         }
@@ -79,49 +114,72 @@ object NetworkGate {
         repository: AvioDexRepository,
         icao: String
     ) {
-        if (!_status.value.liveModeEnabled) return
+        if (!_status.value.liveModeEnabled || otaExclusive.get()) return
+        val appCtx = context.applicationContext
         val rec = repository.getRecord(icao) ?: return
         val now = System.currentTimeMillis()
-        val needsPhoto = !hasValidOwnPhoto(rec) && !isInCooldown(negativePhotoBackoff, icao, now)
-        val needsMeta = rec.typeCode.isEmpty() || rec.operatorName.isEmpty()
-        val routeKey = "$icao:${rec.callsign}"
-        val needsRoute = rec.callsign.isNotEmpty() && !rec.hasCurrentRoute && !isInCooldown(negativeRouteBackoff, routeKey, now)
-        if (!needsPhoto && !needsMeta && !needsRoute) return
 
-        ensureLiveWorkerStarted()
-        if (queuedIcaos.add(icao)) {
-            liveQueue.trySend(context.applicationContext to (repository to icao))
+        // 1. Fast Route Lane: resolve route immediately in ~200 ms without waiting for photos/history
+        val routeKey = "$icao:${rec.callsign}"
+        val needsRoute = rec.callsign.isNotEmpty() &&
+            !rec.hasCurrentRoute &&
+            !isInCooldown(negativeRouteBackoff, routeKey, now)
+        if (needsRoute && queuedRoutes.add(routeKey)) {
+            workerScope.launch {
+                livePendingCount.incrementAndGet()
+                try {
+                    routeSemaphore.withPermit {
+                        if (!_status.value.liveModeEnabled || otaExclusive.get()) return@withPermit
+                        val latest = repository.getRecord(icao) ?: return@withPermit
+                        val cs = latest.callsign
+                        if (cs.isEmpty() || latest.hasCurrentRoute) return@withPermit
+                        acquireLease(cs)
+                        try {
+                            resolveRouteInternal(appCtx, repository, icao, cs)
+                        } finally {
+                            releaseLease()
+                        }
+                    }
+                } finally {
+                    queuedRoutes.remove(routeKey)
+                    livePendingCount.decrementAndGet()
+                }
+            }
+        }
+
+        // 2. Live Photo/Meta Lane: queued cleanly without dropping on busy gate
+        val needsPhoto = !hasValidOwnPhoto(rec) && !isInCooldown(negativePhotoBackoff, icao, now)
+        val needsMeta = rec.typeCode.isEmpty() || rec.operatorName.isEmpty() || rec.registration.isEmpty()
+        if ((needsPhoto || needsMeta) && queuedPhotos.add(icao)) {
+            ensurePhotoWorkerStarted()
+            livePhotoQueue.trySend(appCtx to (repository to icao))
         }
     }
 
-    private fun ensureLiveWorkerStarted() {
-        if (!workerStarted.compareAndSet(false, true)) return
+    private fun ensurePhotoWorkerStarted() {
+        if (!photoWorkerStarted.compareAndSet(false, true)) return
         workerScope.launch {
-            for ((appCtx, pair) in liveQueue) {
+            for ((appCtx, pair) in livePhotoQueue) {
                 val (repo, icao) = pair
-                queuedIcaos.remove(icao)
-                if (!_status.value.liveModeEnabled || abortEnrichment.get()) continue
+                queuedPhotos.remove(icao)
+                if (!_status.value.liveModeEnabled || abortEnrichment.get() || otaExclusive.get()) continue
                 val rec = repo.getRecord(icao) ?: continue
-                if (!gateOpen.compareAndSet(false, true)) {
-                    delay(300L)
-                    continue
-                }
+                livePendingCount.incrementAndGet()
                 try {
-                    if (!_status.value.liveModeEnabled) continue
-                    _status.value = _status.value.copy(
-                        phase = SyncPhase.SYNCING,
-                        activeLiveLabel = rec.callsign.ifEmpty { rec.icao }
-                    )
-                    enrichSingleRecordInternal(appCtx, repo, rec, forcePhotoRefresh = false)
+                    photoSemaphore.withPermit {
+                        if (!_status.value.liveModeEnabled || otaExclusive.get()) return@withPermit
+                        val fresh = repo.getRecord(icao) ?: rec
+                        acquireLease(fresh.callsign.ifEmpty { fresh.icao })
+                        try {
+                            enrichPhotoAndMetaInternal(appCtx, repo, fresh, forcePhotoRefresh = false)
+                        } finally {
+                            releaseLease()
+                        }
+                    }
                 } finally {
-                    gateOpen.set(false)
-                    _status.value = _status.value.copy(
-                        phase = SyncPhase.LOCKED_OFFLINE,
-                        activeLiveLabel = "",
-                        lastSyncMs = System.currentTimeMillis()
-                    )
+                    livePendingCount.decrementAndGet()
                 }
-                delay(250L)
+                delay(150L)
             }
         }
     }
@@ -129,50 +187,76 @@ object NetworkGate {
     suspend fun runOneShotSync(
         context: Context,
         repository: AvioDexRepository,
-        maxItems: Int = 60,
-        clearBackoff: Boolean = true
+        maxItems: Int = 25,
+        clearBackoff: Boolean = true,
+        userInitiated: Boolean = false
     ) {
+        if (!userInitiated && !_status.value.liveModeEnabled) return
+        if (otaExclusive.get() || !batchRunning.compareAndSet(false, true)) return
         if (clearBackoff) {
             negativePhotoBackoff.clear()
             negativeRouteBackoff.clear()
         }
-        if (!gateOpen.compareAndSet(false, true)) return
         abortEnrichment.set(false)
+        val appCtx = context.applicationContext
         var foundUpdate: UpdateInfo? = _status.value.availableUpdate
+        acquireLease()
         try {
-            foundUpdate = UpdateChecker.checkLatestRelease(context.applicationContext) ?: foundUpdate
-            OfflineAircraftDb.preload(context.applicationContext)
+            foundUpdate = UpdateChecker.checkLatestRelease(appCtx) ?: foundUpdate
+            OfflineAircraftDb.preload(appCtx)
             repository.resolveOfflineBackfill()
             val pending = repository.getRecordsNeedingEnrichment(maxItems)
             _status.value = _status.value.copy(
-                phase = SyncPhase.SYNCING,
                 syncedCount = 0,
                 totalPending = pending.size,
                 availableUpdate = foundUpdate,
                 activeLiveLabel = ""
             )
+
+            // Pass 1: Fast Routes First (up to 2 concurrent, applied immediately as each finishes)
+            val routeTargets = pending.filter { it.callsign.isNotEmpty() && !it.hasCurrentRoute }
+            if (routeTargets.isNotEmpty()) {
+                coroutineScope {
+                    routeTargets.map { rec ->
+                        async {
+                            if (abortEnrichment.get() || otaExclusive.get()) return@async
+                            if (!userInitiated && !_status.value.liveModeEnabled) return@async
+                            routeSemaphore.withPermit {
+                                if (abortEnrichment.get() || otaExclusive.get()) return@withPermit
+                                if (!userInitiated && !_status.value.liveModeEnabled) return@withPermit
+                                resolveRouteInternal(appCtx, repository, rec.icao, rec.callsign)
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+
+            // Pass 2: Photos & Metadata (yields cleanly whenever live aircraft arrive)
             var done = 0
             for (rec in pending) {
-                if (abortEnrichment.get()) break
-                enrichSingleRecordInternal(context.applicationContext, repository, rec, forcePhotoRefresh = false)
+                if (abortEnrichment.get() || otaExclusive.get()) break
+                if (!userInitiated && !_status.value.liveModeEnabled) break
+                while (livePendingCount.get() > 0 && !abortEnrichment.get() && !otaExclusive.get()) {
+                    delay(150L)
+                }
+                if (abortEnrichment.get() || otaExclusive.get()) break
+                photoSemaphore.withPermit {
+                    val fresh = repository.getRecord(rec.icao) ?: rec
+                    enrichPhotoAndMetaInternal(appCtx, repository, fresh, forcePhotoRefresh = false)
+                }
                 done++
                 _status.value = _status.value.copy(
-                    phase = SyncPhase.SYNCING,
                     syncedCount = done,
                     totalPending = pending.size,
                     availableUpdate = foundUpdate
                 )
-                if (abortEnrichment.get()) break
-                delay(180L)
+                if (abortEnrichment.get() || otaExclusive.get()) break
+                delay(120L)
             }
         } finally {
-            gateOpen.set(false)
-            _status.value = _status.value.copy(
-                phase = SyncPhase.LOCKED_OFFLINE,
-                availableUpdate = foundUpdate,
-                activeLiveLabel = "",
-                lastSyncMs = System.currentTimeMillis()
-            )
+            batchRunning.set(false)
+            _status.value = _status.value.copy(availableUpdate = foundUpdate)
+            releaseLease()
         }
     }
 
@@ -184,38 +268,75 @@ object NetworkGate {
     ): SingleSyncResult {
         negativePhotoBackoff.remove(record.icao)
         negativeRouteBackoff.remove("${record.icao}:${record.callsign}")
-        if (!acquireGateWithPreempt()) return SingleSyncResult(false, false)
+        if (otaExclusive.get()) return SingleSyncResult(false, false)
+        val appCtx = context.applicationContext
+        acquireLease(record.callsign.ifEmpty { record.icao })
         return try {
             _status.value = _status.value.copy(
-                phase = SyncPhase.SYNCING,
                 syncedCount = 0,
-                totalPending = 1,
-                activeLiveLabel = record.callsign.ifEmpty { record.icao }
+                totalPending = 1
             )
             val fresh = repository.getRecord(record.icao) ?: record
-            enrichSingleRecordInternal(context.applicationContext, repository, fresh, forcePhotoRefresh)
+            coroutineScope {
+                val routeDeferred = async {
+                    if (fresh.callsign.isEmpty()) false
+                    else routeSemaphore.withPermit {
+                        resolveRouteInternal(appCtx, repository, fresh.icao, fresh.callsign, force = true)
+                    }
+                }
+                val photoDeferred = async {
+                    photoSemaphore.withPermit {
+                        enrichPhotoAndMetaInternal(appCtx, repository, fresh, forcePhotoRefresh)
+                    }
+                }
+                val routeOk = routeDeferred.await()
+                val photoOk = photoDeferred.await()
+                SingleSyncResult(photoUpdated = photoOk, routeUpdated = routeOk)
+            }
         } finally {
-            gateOpen.set(false)
-            _status.value = _status.value.copy(
-                phase = SyncPhase.LOCKED_OFFLINE,
-                syncedCount = 1,
-                totalPending = 1,
-                activeLiveLabel = "",
-                lastSyncMs = System.currentTimeMillis()
-            )
+            _status.value = _status.value.copy(syncedCount = 1, totalPending = 1)
+            releaseLease()
         }
     }
 
-    private suspend fun enrichSingleRecordInternal(
+    private suspend fun resolveRouteInternal(
+        appContext: Context,
+        repository: AvioDexRepository,
+        icao: String,
+        callsign: String,
+        force: Boolean = false
+    ): Boolean {
+        val routeKey = "$icao:$callsign"
+        val now = System.currentTimeMillis()
+        if (!force && isInCooldown(negativeRouteBackoff, routeKey, now)) return false
+        if (!AircraftEnricher.tryBeginRoute(routeKey)) return false
+        return try {
+            val route = AircraftEnricher.fetchRoute(callsign)
+            if (route != null) {
+                negativeRouteBackoff.remove(routeKey)
+                repository.applyEnrichment(icao, null, null, route)
+                repository.checkAndConsumeProgressionNotification()?.let { (rank, badges) ->
+                    NotificationHelper.notifyProgressionUnlocked(appContext, rank, badges)
+                }
+                true
+            } else {
+                negativeRouteBackoff[routeKey] = now
+                false
+            }
+        } finally {
+            AircraftEnricher.finishRoute(routeKey)
+        }
+    }
+
+    private suspend fun enrichPhotoAndMetaInternal(
         appContext: Context,
         repository: AvioDexRepository,
         rec: AircraftRecord,
         forcePhotoRefresh: Boolean
-    ): SingleSyncResult {
-        if (!AircraftEnricher.tryBegin(rec.icao)) return SingleSyncResult(false, false)
+    ): Boolean {
+        if (!AircraftEnricher.tryBeginPhoto(rec.icao)) return false
         val now = System.currentTimeMillis()
         var photoUpdated = false
-        var routeUpdated = false
         try {
             val needMeta = rec.typeCode.isEmpty() || rec.operatorName.isEmpty() || rec.registration.isEmpty()
             val meta = if (needMeta) AircraftEnricher.fetchHexDb(rec.icao) else null
@@ -245,46 +366,27 @@ object NetworkGate {
                 res
             } else null
 
-            val routeKey = "${rec.icao}:${rec.callsign}"
-            val needRoute = rec.callsign.isNotEmpty() &&
-                (forcePhotoRefresh || (!rec.hasCurrentRoute && !isInCooldown(negativeRouteBackoff, routeKey, now)))
-            val route = if (needRoute) {
-                val res = AircraftEnricher.fetchRoute(rec.callsign)
-                if (res != null) {
-                    negativeRouteBackoff.remove(routeKey)
-                    routeUpdated = true
-                } else {
-                    negativeRouteBackoff[routeKey] = now
-                }
-                res
-            } else null
-
-            if (meta != null || photo != null || route != null) {
-                repository.applyEnrichment(rec.icao, meta, photo, route)
+            if (meta != null || photo != null) {
+                repository.applyEnrichment(rec.icao, meta, photo, null)
                 repository.checkAndConsumeProgressionNotification()?.let { (rank, badges) ->
                     NotificationHelper.notifyProgressionUnlocked(appContext, rank, badges)
                 }
             }
         } finally {
-            AircraftEnricher.finish(rec.icao)
+            AircraftEnricher.finishPhoto(rec.icao)
         }
-        return SingleSyncResult(photoUpdated, routeUpdated)
+        return photoUpdated
     }
 
     suspend fun checkUpdateOnly(
         context: Context,
         overrideInstalledVersion: String? = null
     ): UpdateInfo? {
-        if (!acquireGateWithPreempt()) return null
+        if (!acquireExclusiveOtaLease()) return null
         return try {
             UpdateChecker.checkLatestRelease(context.applicationContext, overrideInstalledVersion)
         } finally {
-            gateOpen.set(false)
-            _status.value = _status.value.copy(
-                phase = SyncPhase.LOCKED_OFFLINE,
-                activeLiveLabel = "",
-                lastSyncMs = System.currentTimeMillis()
-            )
+            releaseExclusiveOtaLease()
         }
     }
 
@@ -294,7 +396,7 @@ object NetworkGate {
         enforceSameSignature: Boolean = true,
         enforceVersionUpgrade: Boolean = true
     ): Result<File> {
-        if (!acquireGateWithPreempt()) {
+        if (!acquireExclusiveOtaLease()) {
             val msg = "La red está ocupada; inténtalo de nuevo"
             _status.value = _status.value.copy(updateDownloadState = UpdateDownloadState.Error(msg))
             return Result.failure(IllegalStateException(msg))
@@ -332,11 +434,7 @@ object NetworkGate {
             }
             result
         } finally {
-            gateOpen.set(false)
-            _status.value = _status.value.copy(
-                phase = SyncPhase.LOCKED_OFFLINE,
-                lastSyncMs = System.currentTimeMillis()
-            )
+            releaseExclusiveOtaLease()
         }
     }
 
@@ -364,18 +462,26 @@ object NetworkGate {
         return (nowMs - last) < NEGATIVE_COOLDOWN_MS
     }
 
-    private suspend fun acquireGateWithPreempt(): Boolean {
+    private suspend fun acquireExclusiveOtaLease(): Boolean {
+        if (!otaExclusive.compareAndSet(false, true)) return false
         abortEnrichment.set(true)
         var waitedMs = 0L
-        while (!gateOpen.compareAndSet(false, true)) {
-            if (waitedMs >= 10_000L) {
+        while (openLeases.get() > 0) {
+            if (waitedMs >= 6_000L) {
                 abortEnrichment.set(false)
+                otaExclusive.set(false)
                 return false
             }
             delay(100L)
             waitedMs += 100L
         }
         abortEnrichment.set(false)
+        acquireLease()
         return true
+    }
+
+    private fun releaseExclusiveOtaLease() {
+        releaseLease()
+        otaExclusive.set(false)
     }
 }

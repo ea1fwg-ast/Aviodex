@@ -25,6 +25,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+data class CardRouteInfo(
+    val originIata: String,
+    val originIcao: String,
+    val originCity: String,
+    val destIata: String,
+    val destIcao: String,
+    val destCity: String,
+    val callsign: String
+)
+
 object CollectorCardExporter {
 
     private val SAFE_NAME_REGEX = Regex("[^A-Za-z0-9_-]")
@@ -56,11 +66,22 @@ object CollectorCardExporter {
         val title = record.callsign.ifEmpty { record.icao }
         val subtitle = spec?.name ?: record.modelName.ifEmpty { "Aeronave ADS-B" }
         val metaLine = listOf(
-            if (record.hasCurrentRoute) record.routeShort else "",
             record.registration.ifEmpty { "ICAO ${record.icao}" },
             record.manufacturer.ifEmpty { spec?.manufacturer ?: "" },
             record.operatorName
         ).filter { it.isNotEmpty() }.joinToString(" · ")
+
+        val routeInfo = if (record.originIata.isNotEmpty() && record.destIata.isNotEmpty()) {
+            CardRouteInfo(
+                originIata = record.originIata,
+                originIcao = record.originIcao,
+                originCity = record.originCity.ifEmpty { record.originName }.ifEmpty { record.originIcao },
+                destIata = record.destIata,
+                destIcao = record.destIcao,
+                destCity = record.destCity.ifEmpty { record.destName }.ifEmpty { record.destIcao },
+                callsign = record.routeCallsign.ifEmpty { record.callsign }.ifEmpty { record.icao }
+            )
+        } else null
 
         val altVal = record.maxAltFt?.let { "$it ft" } ?: record.lastAltFt?.let { "$it ft" } ?: "—"
         val spdVal = record.maxSpeedKt?.let { "$it kt" } ?: record.groundSpeedKt?.let { "$it kt" } ?: "—"
@@ -83,6 +104,7 @@ object CollectorCardExporter {
             title = title,
             subtitle = subtitle,
             metaLine = metaLine,
+            routeInfo = routeInfo,
             m1Label = "ALTITUD MÁX", m1Val = altVal,
             m2Label = "VELOCIDAD MÁX", m2Val = spdVal,
             m3Label = "ALCANCE", m3Val = distVal,
@@ -116,6 +138,7 @@ object CollectorCardExporter {
             m2Label = "ALCANCE", m2Val = if (spec.rangeKm > 0) "${spec.rangeKm} km" else "—",
             m3Label = "ENVERGADURA", m3Val = spec.wingspanM,
             m4Label = "CAPTURADOS", m4Val = "${caughtCount}x",
+            routeInfo = null,
             emergencyTag = null,
             spotterRankTitle = spotterRankTitle,
             timestampMs = System.currentTimeMillis()
@@ -182,6 +205,7 @@ object CollectorCardExporter {
         title: String,
         subtitle: String,
         metaLine: String,
+        routeInfo: CardRouteInfo?,
         m1Label: String, m1Val: String,
         m2Label: String, m2Val: String,
         m3Label: String, m3Val: String,
@@ -251,8 +275,9 @@ object CollectorCardExporter {
         canvas.drawRoundRect(badgeRect, 18f, 18f, badgeStroke)
         canvas.drawText(rarity.label.uppercase(Locale.US), badgeRect.centerX(), 104f, badgeTextPaint)
 
-        // Photo frame (960 x 520)
-        val photoRect = RectF(64f, 148f, w - 64f, 668f)
+        // Photo frame (444 px tall when route card is shown, 520 px otherwise)
+        val photoBottom = if (routeInfo != null) 590f else 668f
+        val photoRect = RectF(64f, 148f, w - 64f, photoBottom)
         val photoBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#0F1C2E")
         }
@@ -313,10 +338,10 @@ object CollectorCardExporter {
         }
 
         // Identity block
-        var y = 748f
+        var y = if (routeInfo != null) 656f else 748f
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 62f
+            textSize = if (routeInfo != null) 58f else 62f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         canvas.drawText(title.take(22), 70f, y, titlePaint)
@@ -329,32 +354,37 @@ object CollectorCardExporter {
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
             }
-            val emgRect = RectF(748f, 700f, 1008f, 754f)
+            val emgTop = y - 48f
+            val emgRect = RectF(748f, emgTop, 1008f, emgTop + 54f)
             canvas.drawRoundRect(emgRect, 14f, 14f, emgBg)
-            canvas.drawText(emergencyTag, emgRect.centerX(), 736f, emgTxt)
+            canvas.drawText(emergencyTag, emgRect.centerX(), emgTop + 36f, emgTxt)
         }
 
-        y += 52f
+        y += if (routeInfo != null) 46f else 52f
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#38BDF8")
-            textSize = 36f
+            textSize = if (routeInfo != null) 34f else 36f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         canvas.drawText(subtitle.take(34), 70f, y, subPaint)
 
         if (metaLine.isNotEmpty()) {
-            y += 42f
+            y += if (routeInfo != null) 36f else 42f
             val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#CBD5E1")
-                textSize = 26f
+                textSize = if (routeInfo != null) 25f else 26f
             }
             canvas.drawText(metaLine.take(52), 70f, y, metaPaint)
         }
 
+        if (routeInfo != null) {
+            drawRouteBox(canvas, RectF(70f, 762f, w - 70f, 906f), routeInfo)
+        }
+
         // 2x2 Metrics Grid
-        val boxTop = 910f
-        val boxH = 165f
-        val gap = 24f
+        val boxTop = if (routeInfo != null) 932f else 910f
+        val boxH = if (routeInfo != null) 160f else 165f
+        val gap = if (routeInfo != null) 22f else 24f
         val boxW = (w - 140f - gap) / 2f
         drawMetricBox(canvas, RectF(70f, boxTop, 70f + boxW, boxTop + boxH), m1Label, m1Val, Color.parseColor("#A78BFA"))
         drawMetricBox(canvas, RectF(70f + boxW + gap, boxTop, w - 70f, boxTop + boxH), m2Label, m2Val, Color.parseColor("#F59E0B"))
@@ -420,6 +450,94 @@ object CollectorCardExporter {
         }
         canvas.drawText(label, rect.left + 26f, rect.top + 52f, lblPaint)
         canvas.drawText(value.take(16), rect.left + 26f, rect.top + 118f, valPaint)
+    }
+
+    private fun drawRouteBox(canvas: Canvas, rect: RectF, route: CardRouteInfo) {
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#102238") }
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f
+            color = Color.parseColor("#38BDF8")
+        }
+        canvas.drawRoundRect(rect, 22f, 22f, bg)
+        canvas.drawRoundRect(rect, 22f, 22f, stroke)
+
+        val originIataPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#38BDF8")
+            textSize = 50f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val destIataPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#34D399")
+            textSize = 50f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
+        val cityLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F8FAFC")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val cityRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F8FAFC")
+            textSize = 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
+        val icaoLeftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#94A3B8")
+            textSize = 20f
+        }
+        val icaoRightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#94A3B8")
+            textSize = 20f
+            textAlign = Paint.Align.RIGHT
+        }
+
+        val leftX = rect.left + 34f
+        val rightX = rect.right - 34f
+        canvas.drawText(route.originIata, leftX, rect.top + 62f, originIataPaint)
+        canvas.drawText(route.originCity.take(20), leftX, rect.top + 96f, cityLeftPaint)
+        if (route.originIcao.isNotEmpty()) {
+            canvas.drawText(route.originIcao, leftX, rect.top + 124f, icaoLeftPaint)
+        }
+
+        canvas.drawText(route.destIata, rightX, rect.top + 62f, destIataPaint)
+        canvas.drawText(route.destCity.take(20), rightX, rect.top + 96f, cityRightPaint)
+        if (route.destIcao.isNotEmpty()) {
+            canvas.drawText(route.destIcao, rightX, rect.top + 124f, icaoRightPaint)
+        }
+
+        // Center flight line + right-pointing vector plane + callsign
+        val cx = rect.centerX()
+        val lineY = rect.top + 56f
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#334155")
+            strokeWidth = 3f
+        }
+        canvas.drawLine(cx - 120f, lineY, cx - 28f, lineY, trackPaint)
+        canvas.drawLine(cx + 28f, lineY, cx + 120f, lineY, trackPaint)
+
+        val planePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#FDE047")
+            style = Paint.Style.FILL
+        }
+        val plane = Path().apply {
+            moveTo(cx + 18f, lineY)
+            lineTo(cx - 12f, lineY - 14f)
+            lineTo(cx - 4f, lineY)
+            lineTo(cx - 12f, lineY + 14f)
+            close()
+        }
+        canvas.drawPath(plane, planePaint)
+
+        val csPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#CBD5E1")
+            textSize = 22f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(route.callsign.take(10), cx, rect.top + 114f, csPaint)
     }
 
     private fun drawSilhouetteOnCanvas(
