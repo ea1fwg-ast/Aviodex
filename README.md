@@ -71,7 +71,7 @@ Uses the **SX1262** spectral-scan mode to sample **1090 MHz** RSSI at ~1.333 MSP
   - Switch seamlessly between **English** and **Spanish** at any time from the top-bar `EN / ES` pill or **Records → Profile & Badges** without restarting the app or interrupting the BLE stream. Language preference persists locally in `station.json`.
 - **Privacy & Security (OWASP MASVS Hardened):**
   - `BLUETOOTH_SCAN` declared with `neverForLocation`, `allowBackup="false"`, `usesCleartextTraffic="false"`, **zero cleartext `http://` URLs**, **zero GPS or station coordinates transmitted over the network**, strict HTTPS redirect host allowlist (`api.planespotters.net`, `*.plnspttrs.net`, `hexdb.io`, `api.adsbdb.com`, `*airport-data.com`), and a persistent **Live / Offline** network toggle in the top bar.
-  - Built-in one-tap GitHub Releases updater (over HTTPS with mandatory SHA-256 verification, package name check, anti-rollback protection, and signing-certificate matching before launching the Android installer) plus **Obtainium** compatibility.
+  - Built-in GitHub Releases updater with automatic integrity verification, plus **Obtainium** compatibility.
 
 ---
 
@@ -106,13 +106,29 @@ Simulated Android 15 test runs demonstrating the English interface with syntheti
 
 ---
 
-## 6. Building the APK & Automated Releases
+## 6. Architecture, Building & Forking
 
-- **Android Studio / Gradle:** open `aviodex_android/` and run `gradle assembleDebug` or `gradle assembleRelease` (release signing optionally reads a local `keystore.properties` file excluded from Git via `.gitignore`).
-- **GitHub Actions CI & Releases:**
-  - [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) builds Debug and Release APKs on pushes touching `aviodex_android/**`.
-  - [`.github/workflows/release-apk.yml`](.github/workflows/release-apk.yml) publishes signed GitHub Releases with `SHA256SUMS.txt` when a `v*.*.*` tag is pushed (configure optional repository secrets `AVIODEX_KEYSTORE_BASE64`, `AVIODEX_STORE_PASSWORD`, `AVIODEX_KEY_ALIAS`, `AVIODEX_KEY_PASSWORD` for consistent release signing).
-  - Compatible with **Obtainium** using `https://github.com/ea1fwg-ast/Aviodex`.
+### Heltec V3 Firmware (`adsb_heltec_v3/`)
+
+- `adsb_heltec_v3.ino` & `app.c` — main loop, `PRG` button menu, 30 s display auto-sleep, and Deep Sleep lifecycle.
+- `board_heltec_v3.h` — Heltec WiFi LoRa 32 V3 GPIO mapping and battery ADC divider configuration.
+- `radio_esp.c` & `sampler.c` — SX1262 1090 MHz RSSI spectral-scan capture.
+- `demod/`, `decoder.c` & `cpr.c` — Mode-S preamble detection, bit demodulation, DF17/DF11 decoding, and CPR position resolution.
+- `ble_aviodex.cpp` — encrypted BLE GATT server (`AvioDex-V3`) streaming telemetry frames to the Android app.
+- `display.c`, `aviodex.c` & `storage.c` — SSD1306 OLED UI and persistent flash logging (`/log/dex.csv`).
+
+### Android App (`aviodex_android/app/src/main/java/com/aviodex/adsb/`)
+
+- `ble/AvioDexBleService.kt` — foreground BLE service receiving and parsing telemetry from the Heltec V3.
+- `data/AvioDexRepository.kt` & `OfflineAircraftDb.kt` — local state, station persistence (`station.json`), and offline 208,881-entry ICAO database lookup.
+- `data/NetworkGate.kt` & `AircraftEnricher.kt` — controlled Live/Offline HTTPS photo and route enrichment.
+- `ui/` (`RadarScreen.kt`, `ModelPokedexScreen.kt`, `RankingsScreen.kt`, `AppStrings.kt`) — Jetpack Compose screens, offline vector/polar radar rendering, and live `ES / EN` localization.
+
+### Installation, Local Build & Forking
+
+- **Install:** download the latest APK directly from **GitHub Releases** (the app checks for updates automatically, or track via **Obtainium** at `https://github.com/ea1fwg-ast/Aviodex`).
+- **Build locally:** open `aviodex_android/` in Android Studio or run `gradle assembleDebug` / `gradle assembleRelease`.
+- **Creating your own fork:** adapt `adsb_heltec_v3/board_heltec_v3.h` for custom ESP32-S3/SX1262 pinouts, update the GitHub repository target in `aviodex_android/app/src/main/java/com/aviodex/adsb/data/UpdateChecker.kt` if publishing releases under your own fork, and add or customize UI translations in `ui/AppStrings.kt`.
 
 ---
 
